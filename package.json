@@ -1,0 +1,72 @@
+{
+  "name": "coolbar",
+  "productName": "CoolBar",
+  "version": "1.5.0",
+  "description": "A floating bar in place of the Windows taskbar, with a clipboard, file shelf, notes, timer and calculator inside it.",
+  "main": "app/main.js",
+  "author": "kedarisettisatwik",
+  "license": "MIT",
+  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/kedarisettisatwik/coolBar.git"
+  },
+  "homepage": "https://kedarisettisatwik.github.io/coolBar/",
+  "scripts": {
+    "build": "node scripts/build.js",
+    "start": "npm run build && electron .",
+    "dist": "npm run build && electron-builder --win --x64 --publish never"
+  },
+  "devDependencies": {
+    "@fontsource/urbanist": "6.0.1",
+    "electron": "45.8.2",
+    "electron-builder": "^26.0.0",
+    "lucide-static": "1.96.0"
+  },
+  "build": {
+    "appId": "io.github.kedarisettisatwik.coolbar",
+    "copyright": "Copyright © 2026 kedarisettisatwik",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "app/**/*",
+      "!app/helper.exe",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "app/helper.exe",
+        "to": "helper.exe"
+      },
+      {
+        "from": "LICENSE",
+        "to": "LICENSE.txt"
+      },
+      {
+        "from": "THIRD-PARTY.md",
+        "to": "THIRD-PARTY.md"
+      }
+    ],
+    "electronLanguages": [
+      "en-US"
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "artifactName": "CoolBar-Setup.${ext}",
+      "shortcutName": "CoolBar",
+      "uninstallDisplayName": "CoolBar",
+      "include": "build/installer.nsh",
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false,
+      "packElevateHelper": false
+    },
+    "publish": null
+  }
+}

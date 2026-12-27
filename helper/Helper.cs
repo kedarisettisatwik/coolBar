@@ -255,6 +255,9 @@ static class Helper
         }
         catch (Exception) { }
         Release();
+        bool away = false;
+        for (int i = 0; i < 40 && FindWindow("Shell_TrayWnd", null) == IntPtr.Zero; i++) { away = true; Thread.Sleep(500); }
+        if (away) Thread.Sleep(4000); // Explorer is starting again: without it the taskbar would stay on auto-hide
         foreach (var h in Taskbars()) ShowWindow(h, 5);
         if (icons == 1 && DesktopIcons() != IntPtr.Zero) ShowWindow(DesktopIcons(), 5);
         // Switching auto-hide on and then back makes Windows work out the free area of every screen again.

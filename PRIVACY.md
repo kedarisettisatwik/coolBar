@@ -6,6 +6,7 @@ What CoolBar keeps, only on your PC:
 
 - **Your settings, notes, calendar events and pinned texts**, in `%APPDATA%\CoolBar\state.json`.
 - **Copies of files you drop on the bar**, in `%APPDATA%\CoolBar\Files`, until you remove them.
+- **Copies of pictures and videos you add as wallpaper**, in `%APPDATA%\CoolBar\Wallpapers`, until you remove them.
 - **A short log of starts and errors**, in `%APPDATA%\CoolBar\log.txt`. It is only shared if you send it to someone.
 - **Copied text** is held in memory and forgotten when CoolBar closes. Only text you pin is saved.
 

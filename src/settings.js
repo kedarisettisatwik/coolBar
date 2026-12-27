@@ -4,7 +4,7 @@ const make = (tag, props = {}, ...kids) => { const el = Object.assign(document.c
 const icon = (name) => { const t = document.createElement("template"); t.innerHTML = `<svg><use href="#i-${name}"/></svg>`; return t.content.firstChild; };
 const iconButton = (name, title, onclick, props) => make("button", { type: "button", title, ariaLabel: title, onclick, ...props }, icon(name));
 const ask = native.ask;
-let state = { parts: {} }, folders = [], links = [], arrows = true, samples = {}, gridOn = true, starts = false, page = "tools", opened = "", version = "";
+let state = { parts: {} }, folders = [], links = [], arrows = true, samples = {}, gridOn = true, starts = false, page = "look", opened = "", version = "";
 const set = (change) => ask("set", change); // the answer comes back as "state", for this window and for every notch
 
 const switchFor = (on, title, run) => { const b = make("button", { type: "button", className: "switch", role: "switch", ariaLabel: title, ariaChecked: String(on) }); b.onclick = () => { const now = b.ariaChecked !== "true"; b.ariaChecked = String(now); run(now); }; return b; };
@@ -36,7 +36,26 @@ async function gotLogo({ path, png }) {
   if (page === "desktop") draw();
 }
 
+const barArt = (full) => { const t = document.createElement("template"), bits = (x, n, w) => Array.from({ length: n }, (_, i) => `<rect x="${x + i * 9}" y="65" width="${w}" height="5" rx="1.500" fill="#dfe6f2"/>`).join(""); t.innerHTML = `<svg viewBox="0 0 230 84" preserveAspectRatio="xMidYMid meet"><rect width="230" height="84" rx="8" fill="#2b4a6b"/><path d="M0 58c40-16 70-14 110-4s80 4 120-8v30a8 8 0 0 1-8 8H8a8 8 0 0 1-8-8z" fill="#3d6688"/>${full ? '<path d="M0 60h230v16a8 8 0 0 1-8 8H8a8 8 0 0 1-8-8z" fill="#070a12" fill-opacity=".72"/>' : '<rect x="66" y="61" width="98" height="13" rx="6.500" fill="#070a12"/><rect x="178" y="61" width="44" height="13" rx="6.500" fill="#070a12"/>'}${bits(75, 9, 5)}${bits(185, 4, 5)}</svg>`; if (full) t.content.querySelectorAll("rect[y='65']").forEach((r) => r.setAttribute("y", 69.5)); return t.content.firstChild; };
+let walls = { list: [], now: "", still: false, saver: false, wrong: "" };
+function wallpaper() {
+  const now = walls.list.find((w) => w.id === walls.now);
+  const tile = (w) => { const pic = make("span", { className: "pic" }); if (w.thumb) pic.style.backgroundImage = `url("${w.thumb}")`; else pic.append(icon(w.video ? "film" : "image"));
+    return make("div", { className: "wall" }, make("button", { type: "button", role: "radio", ariaLabel: w.name, ariaChecked: String(w.id === walls.now), onclick: () => ask("useWall", w.id) }, pic, make("span", { className: "label" }, w.name, make("small", { textContent: !w.id ? "Your own, unchanged" : w.video ? "Video" : "Picture" }))),
+      ...(!w.id ? [] : [iconButton("trash-2", `Remove ${w.name}`, () => ask("dropWall", w.id), { className: "gone" })])); };
+  return [make("h2", { textContent: "Wallpaper" }),
+    ...(now?.video ? [make("div", { className: "rows2", style: "margin-bottom:14px" }, row("film", "Video wallpaper", walls.still ? "Paused on this picture" : walls.saver ? "Resting while Energy saver is on" : "Playing without sound. It rests behind a full-size app, on the lock screen and with Energy saver on.", textButton(walls.still ? "Play" : "Pause", () => ask("playWall"))))] : []),
+    make("div", { className: "walls", role: "radiogroup", ariaLabel: "Wallpaper" }, ...walls.list.map(tile),
+      make("div", { className: "wall" }, make("button", { type: "button", ariaLabel: "Add a picture or video", onclick: () => ask("addWall") }, make("span", { className: "pic add" }, icon("plus")), make("span", { className: "label" }, "Add your own", make("small", { textContent: "Picture or MP4 video" }))))),
+    ...(walls.wrong ? [make("p", { className: "wrong", role: "alert", textContent: walls.wrong })] : [])];
+}
 const PAGES = {
+  look: ["palette", "Look", () => {
+    const choice = (id, title, about) => make("button", { type: "button", className: "choice", role: "radio", ariaLabel: title, ariaChecked: String((state.bar || "pill") === id), onclick: () => set({ bar: id }) }, barArt(id === "row"), make("strong", { textContent: title }), make("small", { textContent: about }));
+    return [...head("Look", "The shape of the bar and the picture behind it."),
+      make("div", { className: "choices", role: "radiogroup", ariaLabel: "Bar shape" }, choice("pill", "Pill", "Floats over the wallpaper"), choice("row", "Full row", "One background from edge to edge")),
+      ...wallpaper()];
+  }],
   tools: ["scissors", "Tools", () => [...head("Tools", "Turn off the tools you don't use. They leave the bar and stop working in the background."), rows(
     ...[["time", "timer", "Timer", "Timer and stopwatch, with a focus mode"], ["copied", "clipboard", "Clipboard", "Keeps the last 30 texts you copied"], ["shelf", "inbox", "File storage", "Drop files on the bar, drag them out later"], ["notes", "square-pen", "Quick notes", "Short notes you can edit and pin"], ["snap", "scissors", "Screenshots", "Opens the Windows snipping tool"], ["calc", "calculator", "Calculator", "Quick sums with the mouse or keyboard"]]
       .map(([part, image, title, about]) => row(image, title, about, switchFor(state.parts[part] !== false, title, (on) => set({ parts: { [part]: on } })))))]],
@@ -87,7 +106,14 @@ $("#close").onclick = () => close();
 addEventListener("keydown", (event) => { if (event.key === "Escape") close(); });
 addEventListener("contextmenu", (event) => event.preventDefault());
 
+// A picture or video can also be dropped on the page.
+const $page = $("#page");
+addEventListener("dragover", (event) => { event.preventDefault(); $page.classList.toggle("over", page === "look"); });
+addEventListener("dragleave", (event) => { if (!event.relatedTarget) $page.classList.remove("over"); });
+addEventListener("drop", (event) => { event.preventDefault(); $page.classList.remove("over"); if (page === "look") { const file = event.dataTransfer.files[0]; if (file) ask("addWall", native.pathOf(file)); } });
+
 const heard = {
+  walls: (m) => { walls = m; if (page === "look") draw(); },
   state: (m) => { state = m.state; draw(); },
   folders: (m) => { folders = m.list; if (page === "desktop") draw(); },
   shortcuts: (m) => { links = m.list; sample(); if (page === "desktop") draw(); },
@@ -106,5 +132,6 @@ ask("load").then(({ state: kept, startup, last, version: now }) => {
   gridOn = last.grid?.on ?? true;
   sample();
   draw();
+  ask("walls");
   ask("grid"); // it can also be changed in Windows' own menu
 });

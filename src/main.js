@@ -1,8 +1,9 @@
 // CoolBar: takes the taskbar away, puts the notch at the bottom of every screen, and gives the desktop folders their paper look.
-const { app, BrowserWindow, clipboard, globalShortcut, ipcMain, nativeImage, screen, shell } = require("electron");
+const { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, nativeImage, powerMonitor, screen, shell } = require("electron");
 const { spawn } = require("child_process");
 const fs = require("fs");
 const path = require("path");
+const { pathToFileURL } = require("url");
 
 const STRIP = 48; // the bottom of the screen that belongs to the notch; other windows stay above it
 const TALL = 580; // the notch window itself, with room for an open panel
@@ -10,8 +11,9 @@ const HELPER = process.env.COOLBAR_HELPER || (app.isPackaged ? path.join(process
 if (!app.requestSingleInstanceLock()) app.exit();
 if (process.env.COOLBAR_DATA) app.setPath("userData", process.env.COOLBAR_DATA);
 const data = (...names) => path.join(app.getPath("userData"), ...names);
-const SHELF = data("Files");
+const SHELF = data("Files"), WALLS = data("Wallpapers");
 fs.mkdirSync(SHELF, { recursive: true });
+app.commandLine.appendSwitch("disable-features", "CalculateNativeWinOcclusion"); // a window behind the desktop icons counts as hidden otherwise, and its video would stop
 
 // Problems only: never notes, copied text or window titles.
 function log(text) {
@@ -50,18 +52,21 @@ function startHelper() {
   });
 }
 // Tabs and line ends separate commands, so none may come in from outside.
+const displayAt = ([x, y]) => screen.getDisplayNearestPoint(process.platform === "win32" ? screen.screenToDipPoint({ x, y }) : { x, y }).id;
 const tell = (...parts) => helper?.stdin.writable && helper.stdin.write(parts.map((p) => String(p).replace(/[\t\r\n]/g, " ")).join("\t") + "\n");
 let known = new Set(), snipUntil = 0;
 function heard(message) {
   if (message.type === "error") return log(`helper ${message.what}: ${message.text}`);
   if (message.type === "note") { settle(1000); return log(message.text); }
   if (message.type === "clipboard") return copied(message.secret);
+  if (message.type === "wall") return hung(message);
+  if (message.type === "sensors" && saver !== !!message.saver) { saver = !!message.saver; rest(); tellWalls(); }
   if (message.type === "windows") {
+    covered = new Set((message.covered || []).map(displayAt)); rest();
     message.list.forEach((w) => known.add(w.key));
     // A film or a game that fills the screen gets all of it.
     if (peeking) return void (last.windows = message);
-    const at = message.full && { x: message.full[0], y: message.full[1] };
-    const filled = at ? screen.getDisplayNearestPoint(process.platform === "win32" ? screen.screenToDipPoint(at) : at).id : 0;
+    const filled = message.full ? displayAt(message.full) : 0;
     for (const [id, bar] of screens) if (bar.isVisible() === (id === filled)) id === filled ? bar.hide() : bar.showInactive();
   }
   if (message.type === "folders") onDesk = new Set(message.list.map((f) => f.path));
@@ -210,6 +215,8 @@ function fit() {
     const bar = screens.get(display.id);
     if (bar) place(bar, area(display.bounds)); else screens.set(display.id, openBar(display));
   }
+  const now = JSON.stringify(displays.map(({ id, bounds, scaleFactor }) => [id, bounds, scaleFactor]));
+  if (spread !== now) { spread = now; hang(); }
 }
 // Windows reports one change in many steps, so it is answered once, and never more than every 3 seconds.
 let fitting, fitted = 0;
@@ -218,10 +225,83 @@ function changed() {
   fitting = setTimeout(() => { fitted = Date.now(); fit(); }, Math.max(500, fitted + 3000 - Date.now()));
 }
 
+/* Wallpaper: a picture or video of the user's own. The Windows wallpaper stays as it is underneath. */
+const FILMS = /\.mp4$/i, PHOTOS = /\.(jpe?g|png|webp|avif|gif|bmp)$/i;
+const films = new Map(), thumbs = new Map(); // display id → its wallpaper window; file → small picture
+let covered = new Set(), saver = false, away = false, wrong = "", before = "", spread = "", rehang, fell = 0;
+const wallFile = () => { const file = state.wall && path.join(WALLS, path.basename(state.wall)); return file && fs.existsSync(file) ? file : ""; };
+// A video rests while nobody can see it: paused by hand, behind a full-size app, on the lock screen, or with Energy saver on.
+const plays = (id) => !state.still && !saver && !away && !covered.has(id);
+const rest = () => { for (const [id, win] of films) if (win.plays !== plays(id)) send(win, "heard", { type: "play", on: (win.plays = plays(id)) }); };
+function hang() {
+  clearTimeout(rehang);
+  const had = films.size, old = [...films.values()];
+  films.clear();
+  if (quitting) return;
+  if (wallFile()) for (const { id, bounds } of screen.getAllDisplays()) {
+    const win = page("wall.html", { ...bounds, focusable: false, skipTaskbar: true, resizable: false, hasShadow: false, roundedCorners: false, thickFrame: false, enableLargerThanScreen: true, backgroundColor: "#000000", title: "CoolBar wallpaper" });
+    films.set(id, win);
+    win.plays = plays(id);
+    win.webContents.once("did-finish-load", () => put(win, id));
+    // Explorer takes the window with it when it restarts.
+    win.on("closed", () => { if (films.get(id) !== win) return; films.delete(id); if (fell++ < 5) rehang = setTimeout(hang, 4000); });
+  }
+  // The old one goes once the new one is up, so the desktop never blinks.
+  setTimeout(() => { old.forEach((win) => { if (!win.isDestroyed()) win.destroy(); }); if (had && !films.size) tell("unwall"); }, films.size ? 900 : 0);
+}
+const handle = (win) => { const h = win.getNativeWindowHandle(); return String(h.length === 8 ? h.readBigUInt64LE() : h.readUInt32LE()); };
+function put(win, id) {
+  const display = screen.getAllDisplays().find((d) => d.id === id);
+  if (!display || win.isDestroyed()) return;
+  const b = process.platform === "win32" ? screen.dipToScreenRect(null, display.bounds) : display.bounds;
+  tell("wall", handle(win), Math.round(b.x + b.width / 2), Math.round(b.y + b.height / 2));
+}
+function hung({ id, ok }) {
+  const [display, win] = [...films].find(([, w]) => !w.isDestroyed() && handle(w) === String(id)) || [];
+  if (!win) return;
+  if (!ok) { log("the wallpaper could not go behind the icons"); wrong = "Windows did not let CoolBar put it behind the icons on this PC"; state.wall = ""; writeState(); hang(); return tellWalls(); }
+  if (win.up) return;
+  win.up = true;
+  log(`wallpaper on ${display}`);
+  win.showInactive(); // it was put in place unseen; showing can lift it, so it is put there once more
+  put(win, display);
+}
+async function thumb(name) {
+  if (!thumbs.has(name)) thumbs.set(name, (async () => {
+    try {
+      const file = path.join(process.env.APPDATA || "", "Microsoft/Windows/Themes/TranscodedWallpaper");
+      const image = name ? await nativeImage.createThumbnailFromPath(path.join(WALLS, name), { width: 400, height: 225 }) : nativeImage.createFromBuffer(await fs.promises.readFile(file)).resize({ width: 400 });
+      return image.isEmpty() ? "" : `data:image/jpeg;base64,${image.toJPEG(82).toString("base64")}`;
+    } catch { return ""; }
+  })());
+  return thumbs.get(name);
+}
+async function tellWalls() {
+  const names = (await fs.promises.readdir(WALLS).catch(() => [])).filter((name) => FILMS.test(name) || PHOTOS.test(name));
+  const list = await Promise.all(["", ...names].map(async (name) => ({ id: name, name: name ? path.parse(name).name : "Windows wallpaper", video: FILMS.test(name), thumb: await thumb(name) })));
+  send(settings, "heard", { type: "walls", list, now: wallFile() && state.wall, still: !!state.still, saver, wrong });
+}
+function useWall(name) { before = state.wall || ""; state.wall = name; state.still = false; fell = 0; writeState(); hang(); tellWalls(); }
+async function addWall(from) {
+  wrong = "";
+  if (!from) {
+    const { filePaths } = await dialog.showOpenDialog(settings, { title: "Choose a wallpaper", properties: ["openFile"], filters: [{ name: "Pictures and MP4 videos", extensions: ["mp4", "jpg", "jpeg", "png", "webp", "avif", "gif", "bmp"] }] });
+    if (!(from = filePaths[0])) return;
+  }
+  const label = path.basename(String(from));
+  if (!FILMS.test(label) && !PHOTOS.test(label)) { wrong = `${label} is not a picture or an MP4 video`; return tellWalls(); }
+  try {
+    await fs.promises.mkdir(WALLS, { recursive: true });
+    const name = free(label, WALLS);
+    await fs.promises.copyFile(from, path.join(WALLS, name)); // a copy, so it stays when the original moves
+    useWall(name);
+  } catch (error) { log(`wallpaper: ${error.code}`); wrong = `${label} could not be copied`; tellWalls(); }
+}
+
 /* Files on the shelf */
-function free(name) { // a name nothing on the shelf has yet
+function free(name, folder = SHELF) { // a name nothing there has yet
   const { name: base, ext } = path.parse(name);
-  for (let n = 1; ; n++) { const full = n === 1 ? name : `${base} (${n})${ext}`; if (!fs.existsSync(path.join(SHELF, full))) return full; }
+  for (let n = 1; ; n++) { const full = n === 1 ? name : `${base} (${n})${ext}`; if (!fs.existsSync(path.join(folder, full))) return full; }
 }
 const PICTURE = /\.(png|jpe?g|gif|webp|bmp)$/i;
 async function shelf() {
@@ -296,12 +376,35 @@ const asked = {
   link: (name) => { if (Object.hasOwn(LINKS, name)) shell.openExternal(LINKS[name]); },
   logs: () => shell.showItemInFolder(data("log.txt")),
   // From the settings window: only these.
-  set({ parts, hours24, paper, apps }) {
+  set({ parts, hours24, paper, apps, bar }) {
+    if (["pill", "row"].includes(bar)) state.bar = bar;
     if (parts) for (const part of ["time", "copied", "shelf", "notes", "snap", "calc"]) if (part in parts) state.parts = { ...state.parts, [part]: !!parts[part] };
     if (hours24 !== undefined) state.hours24 = !!hours24;
     if (paper !== undefined) state.paper = !!paper;
     if (["original", ...LOOKS].includes(apps)) state.apps = apps;
     writeState(); toBars({ type: "state", state });
+  },
+  walls: () => tellWalls(),
+  addWall: (from) => addWall(from),
+  useWall: (name) => { wrong = ""; useWall(name && path.basename(String(name))); },
+  async dropWall(name) {
+    const file = path.join(WALLS, path.basename(String(name)));
+    if (state.wall === name) { state.wall = ""; writeState(); hang(); }
+    thumbs.delete(name);
+    await new Promise((done) => setTimeout(done, 300)); // the video lets go of its file first
+    await shell.trashItem(file).catch((error) => log(`wallpaper: ${error.message}`));
+    tellWalls();
+  },
+  playWall: () => { state.still = !state.still; writeState(); rest(); tellWalls(); },
+  // From the wallpaper itself.
+  wall() { const file = wallFile(), [, win] = [...films].find(([, w]) => w.webContents === this) || []; return { src: file && pathToFileURL(file).href, video: FILMS.test(file), play: !!win?.plays }; },
+  wallFailed() {
+    const name = state.wall;
+    if (!name || ![...films.values()].some((w) => w.webContents === this)) return;
+    log("wallpaper: this file does not play");
+    wrong = FILMS.test(name) ? `${name} can't play. Save it as an MP4 with H.264 and try again.` : `${name} can't be opened`;
+    state.wall = before === name ? "" : before; writeState(); hang();
+    thumbs.delete(name); fs.promises.rm(path.join(WALLS, name), { force: true }).catch(() => {}).then(tellWalls);
   },
   forget(text) { toBars({ type: "forget", text }, this); },
   room(open) { barOf(this).open = !!open; catchMouse(); },
@@ -325,7 +428,7 @@ const asked = {
   quit: () => app.quit(),
 };
 ipcMain.handle("ask", (event, name, ...args) => {
-  if ((!barOf(event.sender) && event.sender !== settings?.webContents && !(event.sender === welcome?.webContents && ["load", "begin", "leave"].includes(name))) || !Object.hasOwn(asked, name)) throw new Error("not allowed");
+  if ((!barOf(event.sender) && event.sender !== settings?.webContents && !(event.sender === welcome?.webContents && ["load", "begin", "leave"].includes(name)) && !(["wall", "wallFailed"].includes(name) && [...films.values()].some((w) => !w.isDestroyed() && w.webContents === event.sender))) || !Object.hasOwn(asked, name)) throw new Error("not allowed");
   return asked[name].apply(event.sender, args);
 });
 // Windows runs its own drag from here on, so the file can be dropped into any app.
@@ -348,6 +451,7 @@ function start() {
   screen.on("display-metrics-changed", (event, display, what) => { if (what.some((name) => name !== "workArea")) changed(); });
   screen.on("display-added", changed);
   screen.on("display-removed", changed);
+  for (const [name, off] of [["lock-screen", true], ["suspend", true], ["unlock-screen", false], ["resume", false]]) powerMonitor.on(name, () => { away = off; rest(); });
   globalShortcut.register("Control+Alt+Q", () => app.quit()); // always a way out
 }
 app.whenReady().then(() => {
@@ -363,6 +467,8 @@ app.on("before-quit", (event) => {
   if (quitting) return;
   quitting = true;
   event.preventDefault();
+  for (const win of films.values()) win.destroy();
+  films.clear();
   if (!helper) return app.exit();
   helper.stdin.end(); // the helper puts Windows back, then its exit ends the app
   setTimeout(() => app.exit(), 4000);

@@ -462,7 +462,7 @@ addEventListener("pointerdown", ({ target }) => {
 addEventListener("contextmenu", (event) => event.preventDefault());
 addEventListener("resize", shape);
 
-function take(kept) { for (const [name, value] of Object.entries(kept)) state[name] = value && typeof value === "object" && !Array.isArray(value) ? { ...state[name], ...value } : value; }
+function take(kept) { for (const [name, value] of Object.entries(kept)) state[name] = value && typeof value === "object" && !Array.isArray(value) ? { ...state[name], ...value } : value; document.body.classList.toggle("row", state.bar === "row"); }
 ask("load").then(({ state: kept, last, first: isFirst }) => {
   first = isFirst;
   take(kept);

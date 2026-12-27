@@ -40,6 +40,16 @@ body { display: grid; grid-template: 44px minmax(0, 1fr) / 208px minmax(0, 1fr);
 .two { display: flex; gap: 8px; } .two .text { min-width: 76px; }
 .looks4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; } .looks4 .choice { justify-items: center; padding: 14px 8px 12px; } .looks4 .choice strong { font-size: 14px; }
 .trio { display: flex; gap: 4px; min-height: 34px; margin-bottom: 8px; } .trio img { width: 34px; height: 34px; }
+.walls { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; } .wall { position: relative; }
+.wall > button:first-child { display: grid; justify-items: start; gap: 8px; width: 100%; height: auto; padding: 0; border-radius: 12px; background: none; text-align: left; font-size: 14px; } .wall > button:active { transform: none; }
+.wall .pic { display: grid; place-items: center; width: 100%; aspect-ratio: 16 / 9; border-radius: 10px; background: #ffffff0d center / cover; color: var(--soft); transition: background-color 120ms var(--ease); }
+.wall > button:hover .add { background-color: var(--raised); }
+.wall [aria-checked="true"] .pic { outline: 2px solid var(--on); outline-offset: 2px; }
+.wall .label { width: 100%; padding: 0 2px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.wall .label small { display: block; font-size: 13px; color: var(--soft); }
+.wall .gone { position: absolute; top: 6px; right: 6px; width: 28px; height: 28px; border-radius: 8px; background: #04060bcc; opacity: 0; } .wall .gone svg { width: 15px; height: 15px; } .wall:hover .gone, .wall .gone:focus-visible { opacity: 1; }
+.wrong { margin: 12px 0 0; font-size: 14px; color: #ff9b8f; }
+#page.over { outline: 2px dashed var(--line); outline-offset: -8px; border-radius: 16px; }
 </style>
 <body>
 <!--SPRITE-->

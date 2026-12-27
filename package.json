@@ -1,7 +1,7 @@
 {
   "name": "coolbar",
   "productName": "CoolBar",
-  "version": "1.5.1",
+  "version": "1.6.0",
   "description": "A floating bar in place of the Windows taskbar, with a clipboard, file shelf, notes, timer and calculator inside it.",
   "main": "app/main.js",
   "author": "kedarisettisatwik",

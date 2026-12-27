@@ -114,3 +114,14 @@ td .busy::after { content: ""; position: absolute; bottom: 4px; width: 4px; heig
 #menu { display: grid; gap: 2px; padding: 6px; border-radius: 14px; font-size: 14px; z-index: 2; }
 #menu button { display: flex; align-items: center; justify-content: flex-start; gap: 12px; width: 100%; height: 36px; padding: 0 16px 0 10px; border-radius: 9px; white-space: nowrap; }
 #menu svg { width: 18px; height: 18px; }
+
+/* The full row: one background from edge to edge; what opens floats above it. */
+.row::before { content: ""; position: fixed; inset: auto 0 0; height: 48px; background: #04060bb3; box-shadow: inset 0 1px 0 var(--hair); }
+.row #notch { clip-path: none !important; background: none; pointer-events: none; } .row #dock, .row .panel { pointer-events: auto; }
+.row #rim { display: none; }
+.row #notch::before { content: ""; position: absolute; left: 50%; bottom: 52px; width: var(--open, 640px); height: 360px; translate: -50% 0; border-radius: 20px; background: #04060be6; box-shadow: inset 0 0 0 1px var(--hair), var(--shadow); opacity: 0; transition: opacity 180ms var(--ease); }
+.row #notch.open::before { opacity: 1; }
+.row .panel { bottom: 62px; }
+.row #status { background: none; box-shadow: none; right: 12px; }
+.row #calendar { bottom: 56px; right: 12px; }
+.row #progress { bottom: -3px; }

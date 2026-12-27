@@ -14,7 +14,7 @@ function draw(from, to, ...scripts) {
 }
 draw("src/bar.html", "app/bar.html", "src/bar.js", "src/folders.js");
 draw("src/settings.html", "app/settings.html", "src/settings.js", "src/folders.js");
-draw("src/welcome.html", "app/welcome.html");
+draw("src/welcome.html", "app/welcome.html"); // wall.html has no icons
 fs.mkdirSync(at("app/fonts"));
 for (const weight of [200, 500]) fs.copyFileSync(at(`node_modules/@fontsource/urbanist/files/urbanist-latin-${weight}-normal.woff2`), at(`app/fonts/urbanist-${weight}.woff2`));
 

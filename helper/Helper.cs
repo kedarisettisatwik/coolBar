@@ -263,6 +263,89 @@ static class Helper
         try { File.Delete(StateFile); } catch (Exception) { }
     }
 
+    // ---- a wallpaper of ours: a window that lives between the desktop icons and the Windows wallpaper
+    [DllImport("user32.dll")] static extern IntPtr SetParent(IntPtr h, IntPtr parent);
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint what);
+    [DllImport("user32.dll")] static extern bool SetLayeredWindowAttributes(IntPtr h, uint key, byte alpha, uint flags);
+    [DllImport("user32.dll")] static extern int MapWindowPoints(IntPtr from, IntPtr to, ref RECT r, int points);
+    [StructLayout(LayoutKind.Sequential)] struct SPOT { public int X, Y; }
+    [DllImport("user32.dll")] static extern IntPtr MonitorFromPoint(SPOT p, uint flags);
+    [DllImport("user32.dll")] static extern bool RedrawWindow(IntPtr h, IntPtr r, IntPtr region, uint flags);
+    [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW")] static extern IntPtr SendTimeout(IntPtr h, uint msg, IntPtr w, IntPtr l, uint flags, uint wait, out IntPtr done);
+    static readonly Dictionary<IntPtr, IntPtr> walls = new Dictionary<IntPtr, IntPtr>(); // our window and its screen
+    // Where it goes, and which window it has to stay behind.
+    static IntPtr WallHome(out IntPtr behind)
+    {
+        behind = IntPtr.Zero;
+        IntPtr desktop = FindWindow("Progman", null), done, home = IntPtr.Zero;
+        if (desktop == IntPtr.Zero) return home;
+        SendTimeout(desktop, 0x052C, (IntPtr)0xD, (IntPtr)1, 0, 1000, out done); // asks Explorer to give the wallpaper a window of its own
+        // Since Windows 11 24H2 icons and wallpaper are both children of the desktop window.
+        if (((long)GetWindowLongPtr(desktop, -20) & 0x200000) == 0)
+            EnumWindows((h, l) => { if (FindWindowEx(h, IntPtr.Zero, "SHELLDLL_DefView", null) != IntPtr.Zero) home = FindWindowEx(IntPtr.Zero, h, "WorkerW", null); return true; }, IntPtr.Zero);
+        if (home != IntPtr.Zero) return home;
+        behind = FindWindowEx(desktop, IntPtr.Zero, "SHELLDLL_DefView", null);
+        return behind == IntPtr.Zero ? behind : desktop;
+    }
+    static void Wall(IntPtr h, int x, int y)
+    {
+        IntPtr behind, home = WallHome(out behind), screen = MonitorFromPoint(new SPOT { X = x, Y = y }, 2);
+        var m = new MONITORINFO();
+        m.cbSize = Marshal.SizeOf(m);
+        bool ok = home != IntPtr.Zero && IsWindow(h) && GetMonitorInfo(screen, ref m);
+        if (ok)
+        {
+            if (GetAncestor(h, 1) != home)
+            {
+                SetWindowLongPtr(h, -16, (IntPtr)(((long)GetWindowLongPtr(h, -16) & ~0x80CF0000L) | 0x40000000L)); // no frame, a child
+                if (behind != IntPtr.Zero)
+                {
+                    SetWindowLongPtr(h, -20, (IntPtr)((long)GetWindowLongPtr(h, -20) | 0x80000)); // this desktop draws only layered windows
+                    SetLayeredWindowAttributes(h, 0, 255, 2);
+                }
+                SetParent(h, home);
+            }
+            var r = m.rcMonitor;
+            MapWindowPoints(IntPtr.Zero, home, ref r, 2);
+            ok = SetWindowPos(h, behind, r.L, r.T, r.R - r.L, r.B - r.T, 0x0070) && GetAncestor(h, 1) == home; // shown, never active
+        }
+        if (ok) walls[h] = screen;
+        Say("{\"type\":\"wall\",\"id\":" + (long)h + ",\"ok\":" + (ok ? "true" : "false") + "}");
+    }
+    // Explorer can put its own wallpaper window back on top, for example after the wallpaper changed.
+    static void KeepWalls()
+    {
+        foreach (var h in walls.Keys.ToList())
+        {
+            if (!IsWindow(h)) { walls.Remove(h); continue; }
+            IntPtr behind = FindWindowEx(GetAncestor(h, 1), IntPtr.Zero, "SHELLDLL_DefView", null);
+            if (behind != IntPtr.Zero && GetWindow(h, 3) != behind && !walls.ContainsKey(GetWindow(h, 3))) SetWindowPos(h, behind, 0, 0, 0, 0, 0x0013);
+        }
+    }
+    static void Unwall() // Windows draws its own wallpaper again; it was never changed
+    {
+        walls.Clear();
+        IntPtr behind, home = WallHome(out behind);
+        if (home != IntPtr.Zero) RedrawWindow(home, IntPtr.Zero, IntPtr.Zero, 0x0585);
+    }
+
+    // ---- Energy saver
+    delegate uint PowerChanged(IntPtr context, uint type, IntPtr setting);
+    [StructLayout(LayoutKind.Sequential)] struct POWERCALL { public PowerChanged Call; public IntPtr Context; }
+    [StructLayout(LayoutKind.Sequential)] struct POWERSTATUS { public byte Line, Flag, Percent, Saver; public int Left, Full; }
+    [DllImport("powrprof.dll")] static extern uint PowerSettingRegisterNotification(ref Guid what, uint flags, ref POWERCALL call, out IntPtr handle);
+    [DllImport("kernel32.dll")] static extern bool GetSystemPowerStatus(out POWERSTATUS s);
+    static POWERCALL power;
+    static volatile bool saving;
+    static void WatchPower()
+    {
+        power.Call = (context, type, setting) => { if (setting != IntPtr.Zero && Marshal.ReadInt32(setting, 16) == 4) saving = Marshal.ReadInt32(setting, 20) != 0; return 0; };
+        var what = new Guid("550E8400-E29B-41D4-A716-446655440000"); // Windows 11 24H2 and later, also while plugged in
+        IntPtr handle;
+        PowerSettingRegisterNotification(ref what, 2, ref power, out handle);
+    }
+    static bool Saver { get { POWERSTATUS s; return saving || (GetSystemPowerStatus(out s) && s.Saver == 1); } }
+
     // ---- open windows
     static uint appPid;
     static IntPtr lastActive;
@@ -316,6 +399,7 @@ static class Helper
     {
         var list = new List<string>();
         var alive = new HashSet<uint>();
+        var covered = new HashSet<string>();
         EnumWindows((h, l) =>
         {
             Try("window", () => // one odd window must not hide all others
@@ -324,6 +408,12 @@ static class Helper
                 GetWindowThreadProcessId(h, out pid);
                 alive.Add(pid);
                 if (pid == appPid || !OnTaskbar(h)) return;
+                // shortcut: one window has to fill the screen; two halves side by side do not count
+                RECT w;
+                var on = new MONITORINFO();
+                on.cbSize = Marshal.SizeOf(on);
+                if (!IsIconic(h) && GetWindowRect(h, out w) && GetMonitorInfo(MonitorFromWindow(h, 2), ref on) && w.L <= on.rcWork.L && w.T <= on.rcWork.T && w.R >= on.rcWork.R && w.B >= on.rcWork.B)
+                    covered.Add("[" + (on.rcMonitor.L + on.rcMonitor.R) / 2 + "," + (on.rcMonitor.T + on.rcMonitor.B) / 2 + "]");
                 string path = PathOf(pid), title = Text(h), key = path, name = NameOf(path, title);
                 if (Class(h) == "ApplicationFrameWindow") // Store apps all live in one Windows process: tell them apart by app id
                 {
@@ -356,7 +446,7 @@ static class Helper
                 // A window with a title bar is only maximised. The screen is named by its middle.
                 if (IsWindowVisible(top) && ((long)GetWindowLongPtr(top, -16) & 0xC00000) != 0xC00000 && r.L <= m.rcMonitor.L && r.T <= m.rcMonitor.T && r.R >= m.rcMonitor.R && r.B >= m.rcMonitor.B) full = "[" + (m.rcMonitor.L + m.rcMonitor.R) / 2 + "," + (m.rcMonitor.T + m.rcMonitor.B) / 2 + "]";
         }
-        string json = "{\"type\":\"windows\",\"active\":" + (long)lastActive + ",\"full\":" + full + ",\"list\":[" + string.Join(",", list) + "]}";
+        string json = "{\"type\":\"windows\",\"active\":" + (long)lastActive + ",\"full\":" + full + ",\"covered\":[" + string.Join(",", covered.OrderBy(c => c)) + "],\"list\":[" + string.Join(",", list) + "]}";
         if (json != lastWindows) Say(lastWindows = json);
     }
     static void Activate(IntPtr h)
@@ -692,7 +782,7 @@ static class Helper
     }
     static void ReportSensors()
     {
-        string json = "{\"type\":\"sensors\",\"mic\":" + (InUse("microphone") ? "true" : "false") + ",\"camera\":" + (InUse("webcam") ? "true" : "false") + ",\"battery\":" + ((System.Windows.Forms.SystemInformation.PowerStatus.BatteryChargeStatus & System.Windows.Forms.BatteryChargeStatus.NoSystemBattery) == 0 ? "true" : "false") + "}";
+        string json = "{\"type\":\"sensors\",\"mic\":" + (InUse("microphone") ? "true" : "false") + ",\"camera\":" + (InUse("webcam") ? "true" : "false") + ",\"battery\":" + ((System.Windows.Forms.SystemInformation.PowerStatus.BatteryChargeStatus & System.Windows.Forms.BatteryChargeStatus.NoSystemBattery) == 0 ? "true" : "false") + ",\"saver\":" + (Saver ? "true" : "false") + "}";
         if (json != lastSensors) Say(lastSensors = json);
     }
 
@@ -771,6 +861,8 @@ static class Helper
             case "sleep": Background("sleep", () => SetSuspendState(false, false, false)); break;
             case "restart": Restore(); Process.Start("shutdown.exe", "/r /t 0"); break;
             case "shutdown": Restore(); Process.Start("shutdown.exe", "/s /t 0"); break;
+            case "wall": Wall((IntPtr)long.Parse(arg(1)), int.Parse(arg(2)), int.Parse(arg(3))); break;
+            case "unwall": Unwall(); break;
             case "refresh": lastWindows = lastSensors = ""; break;
         }
     }
@@ -786,6 +878,7 @@ static class Helper
         if (args.Length == 2 && args[0] == "shared") { ChangeShared(args[1]); return 0; }
         if (args.Length == 2 && args[0] == "undo-shared") { ChangeShared(args[1]); SetArrows(true); try { Directory.Delete(SharedIcons, true); } catch (Exception) { } return 0; }
         if (args.Length != 1 || !uint.TryParse(args[0], out appPid)) return 2;
+        Try("power", WatchPower);
         secret1 = RegisterClipboardFormat("ExcludeClipboardContentFromMonitorProcessing");
         secret2 = RegisterClipboardFormat("Clipboard Viewer Ignore");
         var commands = new Queue<string>();
@@ -814,7 +907,7 @@ static class Helper
             if (shellHidden && tick % 4 == 0) Try("keep", KeepHidden);
             Try("windows", Windows);
             Try("clipboard", Clip);
-            if (tick % 4 == 0) Try("sensors", ReportSensors);
+            if (tick % 4 == 0) { Try("sensors", ReportSensors); Try("walls", KeepWalls); }
             wake.WaitOne(300);
         }
         if (shellHidden || File.Exists(StateFile)) Restore();

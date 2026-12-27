@@ -278,7 +278,6 @@ static class Helper
         int n = s.Capacity;
         path = p != IntPtr.Zero && QueryFullProcessImageName(p, 0, s, ref n) ? s.ToString() : "";
         if (p != IntPtr.Zero) CloseHandle(p);
-        if (paths.Count > 500) paths.Clear(); // process numbers are reused
         return paths[pid] = path;
     }
     static string NameOf(string path, string title)
@@ -316,20 +315,31 @@ static class Helper
     static void Windows()
     {
         var list = new List<string>();
+        var alive = new HashSet<uint>();
         EnumWindows((h, l) =>
         {
-            uint pid;
-            GetWindowThreadProcessId(h, out pid);
-            if (pid == appPid || !OnTaskbar(h)) return true;
-            string path = PathOf(pid), title = Text(h), key = path, name = NameOf(path, title);
-            if (Class(h) == "ApplicationFrameWindow") // Store apps all live in one Windows process: tell them apart by app id
+            Try("window", () => // one odd window must not hide all others
             {
-                string id = AppIdOf(h);
-                if (id != "") { key = "shell:AppsFolder\\" + id; name = title; }
-            }
-            list.Add("{\"id\":" + (long)h + ",\"key\":" + Q(key) + ",\"name\":" + Q(name) + ",\"title\":" + Q(title) + ",\"min\":" + (IsIconic(h) ? "true" : "false") + "}");
+                uint pid;
+                GetWindowThreadProcessId(h, out pid);
+                alive.Add(pid);
+                if (pid == appPid || !OnTaskbar(h)) return;
+                string path = PathOf(pid), title = Text(h), key = path, name = NameOf(path, title);
+                if (Class(h) == "ApplicationFrameWindow") // Store apps all live in one Windows process: tell them apart by app id
+                {
+                    string id = AppIdOf(h);
+                    if (id != "") { key = "shell:AppsFolder\\" + id; name = title; }
+                }
+                else if (Class(h) == "Chrome_WidgetWin_1") // a website installed as an app is its own app, not one more browser window
+                {
+                    string id = AppIdOf(h);
+                    if (id.Contains("_crx_")) { key = "shell:AppsFolder\\" + id; name = title; }
+                }
+                list.Add("{\"id\":" + (long)h + ",\"key\":" + Q(key) + ",\"name\":" + Q(name) + ",\"title\":" + Q(title) + ",\"min\":" + (IsIconic(h) ? "true" : "false") + "}");
+            });
             return true;
         }, IntPtr.Zero);
+        foreach (var gone in paths.Keys.Where(p => !alive.Contains(p)).ToList()) paths.Remove(gone); // Windows gives the number to another program later
         list.Sort(StringComparer.Ordinal); // z-order changes on every click, which is not news
         IntPtr top = GetForegroundWindow();
         uint owner;

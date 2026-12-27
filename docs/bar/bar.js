@@ -16,13 +16,15 @@ let saving;
 const save = () => { clearTimeout(saving); saving = setTimeout(() => ask("save", state), 150); };
 
 /* Outline of the notch. Every state uses the same commands, so CSS can morph one into the next. */
-const notch = $("#notch");
+const notch = $("#notch"), WIDEST = 1600; // as wide as #notch in bar.css
 function outline(width, height, radius) {
-  const l = (920 - Math.min(width, 920)) / 2, R = 920 - l, q = radius * .45, B = 412, t = B - height;
+  const l = (WIDEST - Math.min(width, WIDEST)) / 2, R = WIDEST - l, q = radius * .45, B = 412, t = B - height;
   return `M${l + radius} ${t}L${R - radius} ${t}C${R - q} ${t} ${R} ${t + q} ${R} ${t + radius}L${R} ${B - radius}C${R} ${B - q} ${R - q} ${B} ${R - radius} ${B}` +
     `L${l + radius} ${B}C${l + q} ${B} ${l} ${B - q} ${l} ${B - radius}L${l} ${t + radius}C${l} ${t + q} ${l + q} ${t} ${l + radius} ${t}Z`;
 }
 function shape() {
+  // The open apps may use all the room up to the icons on the right.
+  $("#open").style.maxWidth = `${Math.max(80, Math.min(WIDEST, $("#status").offsetLeft) - 48 - ($("#dock").offsetWidth - $("#open").offsetWidth))}px`;
   const closed = Math.max(300, $("#dock").offsetWidth + 24), open = Math.max(640, closed);
   const is = (name) => notch.classList.contains(name);
   const line = is("open") ? outline(open, 412, 24) : outline(is("wide") ? Math.max(480, closed) : closed, 40, 20);
@@ -88,7 +90,7 @@ const groups = () => {
   const found = new Map(state.pinned.map((p) => [p.key.toLowerCase(), { ...p, windows: [] }]));
   for (const w of open) {
     const key = w.key.toLowerCase();
-    if (!found.has(key)) found.set(key, { key: w.key, id: apps.find((a) => a.key.toLowerCase() === key)?.id || w.key, name: w.name, windows: [] });
+    if (!found.has(key)) found.set(key, { key: w.key, id: apps.find((a) => a.key.toLowerCase() === key)?.id || w.key, name: apps.find((a) => a.id === w.key)?.name || w.name, windows: [] });
     found.get(key).windows.push(w);
   }
   return [...found.values()].filter((app) => !(focusing() && state.distracting.includes(app.key)));
@@ -114,15 +116,18 @@ function showDock() {
   shape();
 }
 $("#open").addEventListener("wheel", (event) => { $("#open").scrollLeft += event.deltaY; }, { passive: true });
+const isPinned = (app) => state.pinned.some((p) => p.key === app.key);
+const pin = (app) => { state.pinned = isPinned(app) ? state.pinned.filter((p) => p.key !== app.key) : [...state.pinned, { key: app.key, id: app.id, name: app.name }]; };
+const choice = (name, text, onclick) => make("button", { type: "button", onclick }, icon(name), text);
 function showMenu(app, from) {
-  const pinned = state.pinned.some((p) => p.key === app.key), far = state.distracting.includes(app.key), box = from.getBoundingClientRect(), menu = $("#menu");
+  const pinned = isPinned(app), far = state.distracting.includes(app.key), box = from.getBoundingClientRect(), menu = $("#menu");
   const act = (run) => () => { menu.hidden = true; run(); save(); showDock(); room(); };
   menu.replaceChildren(
-    iconButton(pinned ? "pin-off" : "pin", pinned ? "Unpin from the bar" : "Pin to the bar", act(() => { state.pinned = pinned ? state.pinned.filter((p) => p.key !== app.key) : [...state.pinned, { key: app.key, id: app.id, name: app.name }]; })),
-    iconButton(far ? "eye" : "eye-off", far ? "Keep during focus" : "Hide during focus", act(() => { state.distracting = far ? state.distracting.filter((k) => k !== app.key) : [...state.distracting, app.key]; })),
-    app.windows?.length ? iconButton("x", `Close ${app.name}`, act(() => app.windows.forEach((w) => ask("close", w.id)))) : iconButton("external-link", `Open ${app.name}`, act(() => ask("launch", app.id))));
+    choice(pinned ? "pin-off" : "pin", pinned ? "Unpin from CoolBar" : "Pin to CoolBar", act(() => pin(app))),
+    choice(far ? "eye" : "eye-off", far ? "Keep during focus" : "Hide during focus", act(() => { state.distracting = far ? state.distracting.filter((k) => k !== app.key) : [...state.distracting, app.key]; })),
+    app.windows?.length ? choice("x", `Close ${app.name}`, act(() => app.windows.forEach((w) => ask("close", w.id)))) : choice("external-link", `Open ${app.name}`, act(() => ask("launch", app.id))));
   menu.hidden = false;
-  menu.style.left = `${box.left + box.width / 2 - menu.offsetWidth / 2}px`;
+  menu.style.left = `${Math.max(8, Math.min(innerWidth - menu.offsetWidth - 8, box.left + box.width / 2 - menu.offsetWidth / 2))}px`;
   menu.style.bottom = `${innerHeight - box.top + 12}px`;
   room();
 }
@@ -133,7 +138,7 @@ function showApps() {
   $("#apps ul").replaceChildren(...found.map((app) => {
     const button = make("button", { type: "button", title: app.name, ariaLabel: app.name, onclick: () => { away(); ask("launch", app.id); } }, picture(app.id, app.name));
     button.oncontextmenu = () => showMenu({ ...app, windows: [] }, button);
-    return make("li", {}, button);
+    return make("li", {}, button, iconButton("pin", isPinned(app) ? `Unpin ${app.name}` : `Pin ${app.name} to CoolBar`, () => { pin(app); save(); showDock(); showApps(); }, { className: isPinned(app) ? "pinned" : "" }));
   }));
 }
 $("#find").oninput = showApps;
@@ -417,7 +422,14 @@ $("#now").onclick = () => { month = new Date(); chosen = new Date(); showMonth()
 
 /* What Windows tells us */
 const heard = {
-  windows: (m) => { open = m.list; active = m.active; showDock(); },
+  // In the order they were opened, the newest last and always in sight.
+  windows: (m) => {
+    const was = new Map(open.map((w, i) => [w.id, i])), place = (w) => was.get(w.id) ?? open.length, before = active;
+    const fresh = m.list.filter((w) => !was.has(w.id)).map((w) => w.key.toLowerCase());
+    open = [...m.list].sort((a, b) => place(a) - place(b)); active = m.active; showDock();
+    const all = groups(), show = fresh.length ? all.findLastIndex((app) => fresh.includes(app.key.toLowerCase())) : active === before ? -1 : all.findIndex((app) => app.windows.some((w) => w.id === active));
+    $("#open").children[show]?.scrollIntoView({ inline: "nearest", block: "nearest" });
+  },
   apps: (m) => { apps = m.list; if (current() === "apps") showApps(); showDock(); },
   icon: (m) => {
     icons.set(m.key, m.png ? `data:image/png;base64,${m.png}` : "");

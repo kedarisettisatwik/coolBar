@@ -1,17 +1,17 @@
 /* Dark glass: the wallpaper shows through the closed notch, and what opens is dark enough to read on anything. */
 .glass { background: var(--tint, #04060be6); transition: background-color 200ms var(--ease); }
 #notch:not(.open) { --tint: #04060bb3; }
-#notch, #rim { position: absolute; left: calc(50% + var(--aside, 0px)); bottom: 4px; width: 920px; height: 412px; margin-left: -460px; }
+#notch, #rim { position: absolute; left: calc(50% + var(--aside, 0px)); bottom: 4px; width: 1600px; height: 412px; margin-left: -800px; }
 #notch { transition: clip-path 340ms var(--ease); }
 #rim { z-index: 1; overflow: visible; }
 #rim path { stroke: var(--rim); stroke-width: 1; transition: d 340ms var(--ease); }
 #dock { position: absolute; inset: auto 0 0; display: flex; align-items: center; justify-content: center; gap: 6px; width: max-content; height: 40px; margin: 0 auto; transition: opacity 160ms var(--ease); }
 #dock > i { width: 1px; height: 20px; background: var(--line); }
-#dock:not(:has(.tool:not([hidden]))) > i:first-of-type { display: none; }
+#open:empty { display: none; }
 #dock button { width: 38px; height: 32px; border-radius: 10px; }
 #dock svg, #status svg { width: 20px; height: 20px; }
 #dock [aria-pressed="true"] { color: var(--on-lit); background: var(--lit); }
-#open { display: flex; gap: 2px; max-width: 360px; overflow-x: auto; scrollbar-width: none; }
+#open { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; }
 #open button { position: relative; flex: none; }
 #open img, #open .letter { width: 22px; height: 22px; }
 #apps img, #apps .letter { width: 24px; height: 24px; }
@@ -25,7 +25,7 @@
 .wide #message { opacity: 1; }
 #progress { position: absolute; left: 50%; bottom: 1px; height: 2px; border-radius: 1px; background: var(--lit); translate: -50% 0; transform: scaleX(0); transform-origin: left; transition: transform 250ms linear; }
 .open #progress { display: none; }
-.panel { position: absolute; left: 50%; bottom: 52px; height: 340px; width: calc(var(--open, 640px) - 32px); translate: -50% 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--hover) transparent; animation: show 220ms var(--ease) 60ms backwards; }
+.panel { position: absolute; left: 50%; bottom: 52px; height: 340px; width: min(880px, calc(var(--open, 640px) - 32px)); translate: -50% 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--hover) transparent; animation: show 220ms var(--ease) 60ms backwards; }
 @keyframes show { from { opacity: 0; } }
 
 .list li { display: flex; align-items: center; gap: 4px; min-height: 36px; padding: 0 4px 0 12px; border-radius: 10px; font-size: 14px; }
@@ -57,7 +57,12 @@
 .field button { width: 36px; height: 36px; }
 .field > svg { width: 18px; height: 18px; color: var(--soft); }
 #apps ul { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 4px 0; justify-items: center; }
+#apps li { position: relative; }
 #apps li button { width: 44px; height: 44px; }
+#apps li button + button { position: absolute; top: -2px; right: -12px; width: 22px; height: 22px; border-radius: 7px; opacity: 0; }
+#apps li button + button svg { width: 14px; height: 14px; }
+#apps li:hover button + button, #apps li button + button:focus-visible, #apps li .pinned { opacity: 1; }
+#apps li .pinned svg { fill: currentColor; }
 
 #time { display: grid; align-content: start; justify-items: center; gap: 20px; }
 .modes, .keys { display: flex; align-items: center; gap: 12px; }
@@ -106,5 +111,6 @@ td .today { color: var(--on-lit); background: var(--lit); }
 td .busy::after { content: ""; position: absolute; bottom: 4px; width: 4px; height: 4px; border-radius: 50%; background: currentColor; }
 #calendar .field, #calendar .list { margin: 8px 16px 0; }
 #calendar .list { max-height: 80px; overflow-y: auto; }
-#menu { display: flex; gap: 4px; padding: 4px; border-radius: 14px; z-index: 2; }
-#menu button { width: 40px; height: 40px; }
+#menu { display: grid; gap: 2px; padding: 6px; border-radius: 14px; font-size: 14px; z-index: 2; }
+#menu button { display: flex; align-items: center; justify-content: flex-start; gap: 12px; width: 100%; height: 36px; padding: 0 16px 0 10px; border-radius: 9px; white-space: nowrap; }
+#menu svg { width: 18px; height: 18px; }

@@ -2,11 +2,15 @@
 
 # CoolBar
 
-One small bar instead of the Windows taskbar, with your apps, copied text, files, notes, a timer and a calculator in it. It can also give your desktop folders and app icons a tidy paper look, and play your own picture or MP4 video as the wallpaper.
+A small app for Windows 10 and 11 that sits on your taskbar, next to your other apps:
 
-**[Try it in your browser](https://kedarisettisatwik.github.io/coolBar/)** or **[download it for Windows 10 and 11](https://github.com/kedarisettisatwik/coolBar/releases/latest/download/CoolBar-Setup.exe)** (64-bit).
+- **On the taskbar**: a timer that shows the time while it runs, your copied texts, screenshots, a file box, notes and a calculator. You choose which.
+- **Phone**: send files and texts both ways between your phone and your PC over your own Wi-Fi. Nothing to install on the phone.
+- **Desktop**: your own picture or MP4 video as the wallpaper, and folder and app icons with a tidy paper look.
 
-![CoolBar at the bottom of the screen](docs/img/share.jpg)
+**[Download it for Windows 10 and 11](https://github.com/kedarisettisatwik/coolBar/releases/latest/download/CoolBar-Setup.exe)** (64-bit).
+
+![CoolBar: connect a phone](docs/img/new-connect.webp)
 
 ## Install
 
@@ -18,7 +22,7 @@ One small bar instead of the Windows taskbar, with your apps, copied text, files
 
 | Change | How to go back |
 | --- | --- |
-| Hides the Windows taskbar while it runs | Close CoolBar in its settings, or press Ctrl+Alt+Q |
+| Shows small icons over the free space of the taskbar. The taskbar itself is not changed | Right-click the CoolBar icon, then **Close CoolBar** |
 | Folder icons, through a hidden `desktop.ini` in each desktop folder | Turn off **Paper folders** |
 | Icons of the app shortcuts on the desktop | Choose the **Original** look |
 | Shows your own picture or video over the Windows wallpaper, only if you add one | Choose **Windows wallpaper** in the settings. Your wallpaper itself is never changed |
@@ -37,17 +41,18 @@ npm run dist
 
 The installer appears in `dist`. `npm start` runs the app without installing.
 
-- `src/`: the bar, the settings and the welcome screen (Electron)
-- `src/wallpaper.js`: the wallpaper, in a process of its own so that the bar never depends on it
+- `src/`: the strip on the taskbar, the small window above it, the app window and the welcome screen (Electron)
+- `src/phone.js` and `src/phone/`: the connection with the phone, and the page it opens. `npm test` checks it.
+- `src/wallpaper.js`: the wallpaper, in a process of its own so that the app never depends on it
 - `helper/Helper.cs`: the only part that talks to Windows itself
-- `site/` and `docs/`: the website. `npm run build` puts the bar's own code into it.
+- `site/` and `docs/`: the website
 
 ## Code signing policy
 
 Releases are not signed yet. Every release is built from this repository by [GitHub Actions](.github/workflows/release.yml), never on a private computer.
 
 - Committer, reviewer and approver: [kedarisettisatwik](https://github.com/kedarisettisatwik)
-- Privacy policy: [this program will not transfer any information to other networked systems](PRIVACY.md)
+- Privacy policy: [no information goes to other networked systems unless you ask for it](PRIVACY.md)
 
 ## Licence
 

@@ -1,20 +1,21 @@
-// CoolBar: takes the taskbar away, puts the notch at the bottom of every screen, and gives the desktop folders their paper look.
-const { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, nativeImage, powerMonitor, screen, shell } = require("electron");
+// CoolBar: an app with a small strip on the Windows taskbar. It also looks after the wallpaper, the folder icons and files from the phone.
+const { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, Notification, powerMonitor, screen, shell } = require("electron");
 const { spawn } = require("child_process");
 const fs = require("fs");
 const path = require("path");
 const { pathToFileURL } = require("url");
+const createPhone = require("./phone.js");
 
 if (process.argv.includes("--wallpaper")) return void require("./wallpaper.js");
 
-const STRIP = 48; // the bottom of the screen that belongs to the notch; other windows stay above it
-const TALL = 580; // the notch window itself, with room for an open panel
 const HELPER = process.env.COOLBAR_HELPER || (app.isPackaged ? path.join(process.resourcesPath, "helper.exe") : path.join(__dirname, "helper.exe")); // tests put a stand-in here
 if (!app.requestSingleInstanceLock()) app.exit();
 if (process.env.COOLBAR_DATA) app.setPath("userData", process.env.COOLBAR_DATA);
 const data = (...names) => path.join(app.getPath("userData"), ...names);
 const SHELF = data("Files"), WALLS = data("Wallpapers");
 fs.mkdirSync(SHELF, { recursive: true });
+for (const name of fs.readdirSync(SHELF)) if (name.endsWith(".copying")) fs.rmSync(path.join(SHELF, name), { recursive: true, force: true }); // half a file, from a crash
+app.setAppUserModelId("io.github.kedarisettisatwik.coolbar");
 
 // Problems only: never notes, copied text or window titles.
 function log(text) {
@@ -33,7 +34,7 @@ function writeState() {
 }
 
 /* Helper */
-let helper, quitting = false, restarts = 0, crashes = 0, ready = false;
+let helper, quitting = false, restarts = 0, crashes = 0;
 const last = {}; // the newest message of each kind, for a page that loads later
 function startHelper() {
   helper = spawn(HELPER, [String(process.pid)], { windowsHide: true, stdio: ["pipe", "pipe", "ignore"] });
@@ -49,46 +50,46 @@ function startHelper() {
   helper.on("exit", (code) => {
     if (quitting) return app.exit();
     log(`helper stopped (${code})`);
-    if (restarts++ < 5) setTimeout(() => { startHelper(); takeOver(); }, 1000);
+    if (restarts++ < 5) setTimeout(() => { startHelper(); greet(); }, 1000);
   });
 }
 // Tabs and line ends separate commands, so none may come in from outside.
 const displayAt = ([x, y]) => screen.getDisplayNearestPoint(process.platform === "win32" ? screen.screenToDipPoint({ x, y }) : { x, y }).id;
 const tell = (...parts) => helper?.stdin.writable && helper.stdin.write(parts.map((p) => String(p).replace(/[\t\r\n]/g, " ")).join("\t") + "\n");
-let known = new Set(), snipUntil = 0;
+let snipUntil = 0;
 function heard(message) {
   if (message.type === "error") return log(`helper ${message.what}: ${message.text}`);
-  if (message.type === "note") { settle(1000); return log(message.text); }
+  if (message.type === "note") return log(message.text);
+  if (message.type === "spot") { spot = message; return placeStrip(); }
   if (message.type === "clipboard") return copied(message.secret);
   if (message.type === "wall") return hung(message);
   if (message.type === "sensors" && saver !== !!message.saver) { saver = !!message.saver; rest(); tellWalls(); }
   if (message.type === "windows") {
     covered = new Set((message.covered || []).map(displayAt)); rest();
-    message.list.forEach((w) => known.add(w.key));
-    // A film or a game that fills the screen gets all of it.
-    if (peeking) return void (last.windows = message);
-    const filled = message.full ? displayAt(message.full) : 0;
-    for (const [id, bar] of screens) if (bar.isVisible() === (id === filled)) id === filled ? bar.hide() : bar.showInactive();
+    full = message.full ? displayAt(message.full) : 0;
+    return placeStrip();
   }
   if (message.type === "folders") onDesk = new Set(message.list.map((f) => f.path));
   if (message.type === "shortcuts") links = new Set(message.list.map((f) => f.path));
-  if (message.type === "apps") message.list.forEach((a) => known.add(a.id).add(a.key));
-  if (message.type !== "icon") last[message.type] = message;
-  toBars(message);
+  last[message.type] = message;
+  toAll(message);
 }
+let texts = []; // copied texts, forgotten when the app closes; pinned ones are in the state
+const tellTexts = () => toAll({ type: "copied", list: texts });
+function keep(text) { if (state.parts?.copied === false) return; texts = [text, ...texts.filter((t) => t !== text)].slice(0, 30); tellTexts(); }
 async function copied(secret, again = true) {
   if (secret) return;
   try {
     const text = await clipboard.readText();
-    if (text.trim()) return toBars({ type: "copied", text: text.slice(0, 5000) });
-    if (Date.now() > snipUntil || state.parts?.shelf === false) return;
+    if (text.trim()) return keep(text.slice(0, 20000).trim() === text.trim() ? text : text.slice(0, 20000));
+    if (Date.now() > snipUntil || state.keepShots === false) return;
     const item = (await clipboard.read()).find((entry) => entry.types.includes("image/png"));
     if (!item) return;
     snipUntil = 0;
     const picture = await item.getType("image/png");
-    const name = free(`Snip ${new Date().toTimeString().slice(0, 8).replaceAll(":", "-")}.png`);
+    const name = free(`Screenshot ${new Date().toTimeString().slice(0, 8).replaceAll(":", "-")}.png`);
     await fs.promises.writeFile(path.join(SHELF, name), Buffer.from(await picture.arrayBuffer()));
-    toBars({ type: "snipped", name });
+    tellShelf();
   } catch (error) {
     // Another program can hold the clipboard for a moment.
     if (again) setTimeout(() => copied(secret, false), 250); else log(`clipboard: ${error.message}`);
@@ -96,11 +97,10 @@ async function copied(secret, again = true) {
 }
 
 /* Windows */
-const screens = new Map(); // display id → its notch
-let settings, welcome;
-const send = (win, channel, ...args) => { if (win && !win.isDestroyed()) win.webContents.send(channel, ...args); };
-const toBars = (message, except) => { for (const win of [...screens.values(), settings]) if (win && !win.isDestroyed() && win.webContents !== except) send(win, "heard", message); };
-const barOf = (page) => [...screens.values()].find((bar) => !bar.isDestroyed() && bar.webContents === page);
+let strip, pop, win, welcome;
+const alive = (w) => !!w && !w.isDestroyed();
+const send = (w, channel, ...args) => { if (alive(w)) w.webContents.send(channel, ...args); };
+const toAll = (message, except) => { for (const w of [strip, pop, win]) if (alive(w) && w.webContents !== except) send(w, "heard", message); };
 function page(file, options) {
   const win = new BrowserWindow({
     frame: false, show: false, title: "CoolBar", ...options,
@@ -109,7 +109,7 @@ function page(file, options) {
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.webContents.on("will-navigate", (event) => event.preventDefault()); // a dropped file must not replace the page
   win.webContents.on("console-message", (event) => { if (event.level === "error") log(`${file}: ${event.message}`); });
-  win.webContents.on("render-process-gone", (event, details) => { log(`${file}: ${details.reason}`); if (quitting) return; if (crashes++ < 5) win.reload(); else app.quit(); }); // no notch means the taskbar must come back
+  win.webContents.on("render-process-gone", (event, details) => { log(`${file}: ${details.reason}`); if (quitting) return; if (crashes++ < 5) win.reload(); });
   win.loadFile(path.join(__dirname, file));
   return win;
 }
@@ -137,85 +137,92 @@ function icoOf(pictures) {
   return Buffer.concat([head, ...parts.map((p) => p.png)]);
 }
 
-// The window is always tall, so opening a panel never makes it jump. Closed, everything above the strip lets the mouse through.
-const area = ({ x, y, width, height }) => { const tall = Math.min(TALL, height); return { x, y: y + height - tall, width, height: tall }; };
-function openBar(display) {
-  const bar = page("bar.html", {
-    ...area(display.bounds), alwaysOnTop: true, transparent: true, resizable: false, minimizable: false, maximizable: false, fullscreenable: false,
-    skipTaskbar: true, hasShadow: false, roundedCorners: false, ...(process.platform === "win32" && { type: "toolbar" }),
-  });
-  bar.on("move", () => settle(250));
-  bar.setAlwaysOnTop(true, "pop-up-menu");
-  bar.webContents.once("did-finish-load", () => { place(bar, area(display.bounds)); if (!peeking) bar.showInactive(); ready = true; takeOver(); }); // "ready-to-show" never comes for a transparent window
-  bar.on("blur", () => send(bar, "heard", { type: "away" }));
-  return bar;
+/* The strip: a small window over the free space of the taskbar. Windows lets no app put its own buttons inside. */
+let leavingBar, spot = null, full = 0, wide = 48, room = 0, ready = false;
+const toDip = ([l, t, r, b]) => { const box = { x: l, y: t, width: r - l, height: b - t }; return process.platform === "win32" ? screen.screenToDipRect(null, box) : box; };
+// It can take the focus: Chromium throws away clicks on a window that cannot, whenever another program is in front.
+function openStrip() {
+  strip = page("strip.html", { x: 0, y: 0, width: 48, height: 48, alwaysOnTop: true, transparent: true, resizable: false, minimizable: false, maximizable: false, fullscreenable: false, skipTaskbar: true, hasShadow: false, roundedCorners: false, ...(process.platform === "win32" && { type: "toolbar" }) });
+  strip.setAlwaysOnTop(true, "pop-up-menu");
+  strip.webContents.once("did-finish-load", () => { ready = true; placeStrip(); greet(); });
 }
-function openSettings(from) {
-  if (settings) return settings.show();
-  const { x, y, width, height } = screen.getDisplayMatching(from.getBounds()).workArea, w = Math.min(840, width), h = Math.min(600, height);
-  settings = page("settings.html", { x: Math.round(x + (width - w) / 2), y: Math.round(y + (height - h) / 2), width: w, height: h, minWidth: 560, minHeight: 360, fullscreenable: false, backgroundColor: "#10141d", title: "CoolBar settings" });
-  settings.webContents.once("did-finish-load", () => { settings?.show(); toBars({ type: "settings", open: true }); });
-  settings.on("closed", () => { settings = null; toBars({ type: "settings", open: false }); });
-}
-function catchMouse() {
-  const { x, y } = screen.getCursorScreenPoint();
-  for (const bar of screens.values()) {
-    if (bar.isDestroyed()) continue;
-    const b = bar.getBounds(), bottom = b.y + b.height;
-    const on = !!bar.open || (x >= b.x && x < b.x + b.width && y >= bottom - STRIP && y < bottom);
-    if (bar.catches !== on) bar.setIgnoreMouseEvents(!(bar.catches = on));
-  }
-}
-// The Windows taskbar comes back for a moment in the place of the notch, for the small icons that live there.
-let peeking;
-function peek() {
-  clearTimeout(peeking);
-  tell("peek", 1);
-  for (const bar of screens.values()) bar.hide();
-  peeking = setTimeout(() => { peeking = 0; tell("peek", 0); for (const bar of screens.values()) bar.showInactive(); }, 15000);
+function placeStrip() {
+  if (!ready || quitting || !alive(strip)) return;
+  const bar = spot?.shown && toDip(spot.bar), on = bar && !(full && screen.getDisplayMatching(bar).id === full);
+  if (alive(win)) win.setSkipTaskbar(!!spot?.shown); // without a strip the window has to be on the taskbar itself
+  clearTimeout(leavingBar);
+  if (!on) { leavingBar = setTimeout(() => { if (strip.isVisible()) { strip.hide(); closePop(); } }, 700); return; } // some windows fill the screen only for a moment
+  const [left, right] = [spot.left, spot.right].map((x) => toDip([x, spot.bar[1], x + 1, spot.bar[3]]).x);
+  if (room !== right - left) { room = right - left; send(strip, "heard", { type: "room", room: room - 8 }); } // it answers with its width
+  const width = Math.min(wide, Math.round(bar.width));
+  place(strip, { x: Math.round(room - 8 >= width ? left + 4 : right - width - 4), y: Math.round(bar.y), width, height: Math.round(bar.height) });
+  if (!strip.isVisible()) strip.showInactive();
+  tell("top", handleOf(strip));
 }
 // Between screens of different scale the first move can come out in the wrong size, so it is checked once.
-function place(win, bounds) {
-  let i = 0;
-  for (; i < 2 && !win.isDestroyed() && ["x", "y", "width", "height"].some((k) => win.getBounds()[k] !== bounds[k]); i++) win.setBounds(bounds);
-  return i > 0;
+function place(w, bounds) { for (let i = 0; i < 2 && ["x", "y", "width", "height"].some((k) => w.getBounds()[k] !== bounds[k]); i++) w.setBounds(bounds); }
+
+/* What opens above the strip */
+const SIZES = { time: [360, 348], copied: [420, 440], shelf: [420, 460], notes: [420, 420], calc: [340, 448], menu: [240, 138] };
+let popped = "", dragged = 0, opened = 0, again = false, closing, left = 0; // left: when the app window stopped being in front
+const handleOf = (w) => { const h = w.getNativeWindowHandle(); return h.length === 8 ? h.readBigUInt64LE() : h.readUInt32LE(); };
+// Shown, and really in front: Windows may refuse that to a program it thinks nobody is using, so the helper makes sure.
+function front(w) { w.show(); w.focus(); setTimeout(() => { if (alive(w) && w.isVisible()) tell("front", handleOf(w)); }, 60); }
+function openPop(tab, x, drag) {
+  clearTimeout(closing);
+  if (!Object.hasOwn(SIZES, tab) || !alive(strip)) return;
+  if (popped === tab && pop.isVisible()) return drag ? undefined : closePop();
+  const s = strip.getBounds(), area = screen.getDisplayMatching(s).bounds, [width, height] = SIZES[tab];
+  const at = { x: Math.round(Math.max(area.x + 12, Math.min(area.x + area.width - width - 12, s.x + Number(x) - width / 2))), y: s.y > area.y + area.height / 2 ? s.y - height - 10 : s.y + s.height + 10, width, height };
+  popped = tab; dragged = drag ? Date.now() : 0;
+  place(pop, at);
+  send(pop, "heard", { type: "pop", tab });
+  opened = Date.now(); again = false;
+  drag ? pop.showInactive() : front(pop);
+  toAll({ type: "popped", tab });
+  if (drag) watchDrag();
 }
-// When room for the notch is set aside, Windows pushes every window out of it, the notch too. It goes back,
-// but not for ever: after 10 times in a minute something else wants it there.
-let settling, pushed = 0, calm = 0;
-function settle(wait) {
-  clearTimeout(settling);
-  settling = setTimeout(() => {
-    if (Date.now() - calm > 60000) { calm = Date.now(); pushed = 0; }
-    if (quitting || pushed > 10) return;
-    let moved = false;
-    for (const { id, bounds } of screen.getAllDisplays()) {
-      const bar = screens.get(id);
-      if (bar && place(bar, area(bounds))) moved = true;
-    }
-    if (moved && pushed++ === 0) log("Windows moved the notch, put back");
-  }, wait);
+function closePop() { clearTimeout(closing); if (!popped) return; popped = ""; dragged = 0; if (alive(pop)) pop.hide(); toAll({ type: "popped", tab: "" }); }
+// Opened by a file that is dragged over the strip: it closes again when the file goes somewhere else.
+function watchDrag() { setTimeout(() => { if (!dragged) return; if (Date.now() - dragged > 1000) closePop(); else watchDrag(); }, 300); }
+function makePop() {
+  pop = page("pop.html", { width: 420, height: 440, alwaysOnTop: true, resizable: false, minimizable: false, maximizable: false, fullscreenable: false, skipTaskbar: true, backgroundColor: "#171c27" });
+  pop.setAlwaysOnTop(true, "pop-up-menu");
+  pop.on("blur", () => {
+    if (dragged || !popped) return;
+    const age = Date.now() - opened;
+    clearTimeout(closing);
+    closing = setTimeout(() => { // a moment later: a press on the strip also takes the focus, and decides for itself
+      if (!popped || pop.isFocused()) return;
+      if (age > 600 || again) return closePop();
+      again = true; // not somebody clicking elsewhere: Windows gave the focus back to the app before it
+      log(`small window lost the focus after ${age} ms, taken again`);
+      front(pop);
+    }, 150);
+  });
+  pop.on("close", (event) => { if (!quitting) { event.preventDefault(); closePop(); } });
 }
-function takeOver() {
-  if (!ready) return; // Windows keeps its taskbar until the notch is there to replace it
-  tell("hide", STRIP);
-  tell("refresh");
-  tell("apps");
-  tell("folders");
-  tell("shortcuts");
-  tell("arrows");
-  tell("grid");
+
+/* The app window */
+function openApp(name) {
+  closePop();
+  if (alive(win)) { if (name) send(win, "heard", { type: "go", page: name }); if (win.isMinimized()) win.restore(); return front(win); }
+  const { x, y, width, height } = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea, w = Math.min(980, width), h = Math.min(680, height);
+  win = page("app.html", { x: Math.round(x + (width - w) / 2), y: Math.round(y + (height - h) / 2), width: w, height: h, minWidth: 620, minHeight: 420, fullscreenable: false, backgroundColor: "#10141d", icon: path.join(__dirname, "logo.png"), skipTaskbar: !!spot?.shown });
+  const mine = win;
+  mine.webContents.once("did-finish-load", () => { if (name) send(mine, "heard", { type: "go", page: name }); front(mine); });
+  for (const [event, on] of [["show", true], ["restore", true], ["minimize", false], ["closed", false]]) mine.on(event, () => send(strip, "heard", { type: "window", open: on }));
+  mine.on("blur", () => { left = Date.now(); }); // the press on the strip has just taken the focus from it
+  mine.on("closed", () => { if (win === mine) win = null; });
 }
-// One notch for each screen that is connected now.
+// What the pages need once the helper runs.
+function greet() { tell("refresh"); tell("folders"); tell("shortcuts"); tell("arrows"); tell("grid"); placeStrip(); }
+// Screens changed: the strip finds its place again, and the wallpaper fits itself.
 function fit() {
   if (quitting) return;
   const displays = screen.getAllDisplays();
   log(`screens ${displays.map(({ bounds: b, scaleFactor }) => `${b.width}x${b.height} at ${b.x},${b.y} scale ${scaleFactor}`).join(" | ")}`);
-  for (const [id, bar] of screens) if (!displays.some((d) => d.id === id)) { screens.delete(id); bar.destroy(); }
-  for (const display of displays) {
-    const bar = screens.get(display.id);
-    if (bar) place(bar, area(display.bounds)); else screens.set(display.id, openBar(display));
-  }
+  tell("refresh");
   const now = JSON.stringify(displays.map(({ id, bounds, scaleFactor }) => [id, bounds, scaleFactor]));
   if (spread !== now) { spread = now; hang(); }
 }
@@ -305,13 +312,13 @@ async function thumb(name) {
 async function tellWalls() {
   const names = (await fs.promises.readdir(WALLS).catch(() => [])).filter((name) => FILMS.test(name) || PHOTOS.test(name));
   const list = await Promise.all(["", ...names].map(async (name) => ({ id: name, name: name ? path.parse(name).name : "Windows wallpaper", video: FILMS.test(name), thumb: await thumb(name) })));
-  send(settings, "heard", { type: "walls", list, now: wallFile() && state.wall, still: !!state.still, saver, wrong });
+  send(win, "heard", { type: "walls", list, now: wallFile() && state.wall, still: !!state.still, saver, wrong });
 }
 function useWall(name) { before = state.wall || ""; state.wall = name; state.still = false; fell = []; writeState(); hang(); tellWalls(); }
 async function addWall(from) {
   wrong = "";
   if (!from) {
-    const { filePaths } = await dialog.showOpenDialog(settings, { title: "Choose a wallpaper", properties: ["openFile"], filters: [{ name: "Pictures and MP4 videos", extensions: ["mp4", "jpg", "jpeg", "png", "webp", "avif", "gif", "bmp"] }] });
+    const { filePaths } = await dialog.showOpenDialog(win, { title: "Choose a wallpaper", properties: ["openFile"], filters: [{ name: "Pictures and MP4 videos", extensions: ["mp4", "jpg", "jpeg", "png", "webp", "avif", "gif", "bmp"] }] });
     if (!(from = filePaths[0])) return;
   }
   const label = path.basename(String(from));
@@ -324,7 +331,7 @@ async function addWall(from) {
   } catch (error) { log(`wallpaper: ${error.code}`); wrong = `${label} could not be copied`; tellWalls(); }
 }
 
-/* Files on the shelf */
+/* Files in the file box */
 function free(name, folder = SHELF) { // a name nothing there has yet
   const { name: base, ext } = path.parse(name);
   for (let n = 1; ; n++) { const full = n === 1 ? name : `${base} (${n})${ext}`; if (!fs.existsSync(path.join(folder, full))) return full; }
@@ -336,10 +343,11 @@ async function shelf() {
     let icon = "";
     if (PICTURE.test(name)) try { icon = (await nativeImage.createThumbnailFromPath(file, { width: 64, height: 64 })).toDataURL(); } catch {}
     if (!icon) try { icon = (await app.getFileIcon(file, { size: "normal" })).toDataURL(); } catch {}
-    return { name, icon, folder: info.isDirectory(), size: info.size, time: info.birthtimeMs };
+    return { name, icon, folder: info.isDirectory(), size: info.size, time: info.ctimeMs };
   }));
   return items.sort((a, b) => b.time - a.time);
 }
+const tellShelf = async () => toAll({ type: "shelf", items: await shelf() });
 const onShelf = (name) => { const file = path.join(SHELF, String(name)); if (path.dirname(file) !== SHELF || !fs.existsSync(file)) throw new Error("not on the shelf"); return file; };
 async function stash(paths) {
   const failed = [];
@@ -350,20 +358,67 @@ async function stash(paths) {
     try { await fs.promises.cp(from, temp, { recursive: true }); await fs.promises.rename(temp, path.join(SHELF, name)); }
     catch (error) { failed.push(path.basename(from)); log(`shelf: ${error.code}`); await fs.promises.rm(temp, { recursive: true, force: true }).catch(() => {}); }
   }
+  await tellShelf();
   return failed;
 }
 
+/* Timer: kept as moments, so it stays right after sleep or a restart. It ends here, whichever window is open. */
+function checkTimer() {
+  const t = state.timer;
+  if (!t || t.mode !== "timer" || !t.end || t.end > Date.now()) return;
+  t.end = 0; t.left = t.length;
+  writeState(); toAll({ type: "state", state });
+  send(strip, "heard", { type: "chime" });
+  const minutes = Math.round(t.length / 60000);
+  notify("Timer finished", `${minutes} ${minutes === 1 ? "minute" : "minutes"}`, "time");
+}
+function notify(title, body, name) {
+  if (!Notification.isSupported()) return;
+  const note = new Notification({ title, body, silent: name === "time", icon: nativeImage.createFromPath(path.join(__dirname, "logo.png")) });
+  note.on("click", () => openApp(name));
+  note.show();
+}
 
+/* Phone */
+let fresh = [], telling;
+const phone = createPhone({
+  shelf: SHELF, free, pageFolder: __dirname, log,
+  changed: () => { const now = phone.state(); if (now.asking && !asking) openApp("phone"); asking = now.asking; toAll({ type: "phone", ...now }); },
+  arrived: (name, from) => {
+    tellShelf();
+    fresh.push(name); clearTimeout(telling); // many files make one message
+    telling = setTimeout(() => { notify(fresh.length === 1 ? fresh[0] : `${fresh.length} files`, `From your ${from}, in the file box`, "shelf"); fresh = []; }, 1500);
+  },
+  texted: (text, from) => { clipboard.writeText(text); keep(text); notify(text.length > 90 ? `${text.slice(0, 90)}…` : text, `From your ${from}, ready to paste`, "copied"); },
+  async thumb(name) {
+    const file = path.join(SHELF, name);
+    try { return (await nativeImage.createThumbnailFromPath(file, { width: 160, height: 160 })).toJPEG(80); } catch {}
+    const image = nativeImage.createFromPath(file); // Windows has no preview of it
+    return image.isEmpty() ? null : image.resize({ width: 160 }).toJPEG(80);
+  },
+});
+let asking = "";
+const needPhone = (there) => { if (there) return; if (!phone.state().on) phone.on(true); openApp("phone"); }; // it waits on the list until one is connected
 
 /* What the pages may ask for. Anything not listed does not exist for them. */
 
 const REPO = "https://github.com/kedarisettisatwik/coolBar";
 const LINKS = { updates: `${REPO}/releases/latest`, problem: `${REPO}/issues` };
 const LOOKS = ["paper", "tile", "glass"];
-const number = (n) => { if (!/^\d+$/.test(String(n))) throw new Error("bad window"); return String(n); };
+const TOOLS = ["time", "copied", "snap", "shelf", "notes", "calc"];
 const asked = {
-  load() { return { state, startup: app.getLoginItemSettings().openAtLogin, version: app.getVersion(), last, first: barOf(this) === screens.values().next().value }; },
-  save(next) { state = next; writeState(); toBars({ type: "state", state }, this); },
+  async load() { return { state, startup: starts(), version: app.getVersion(), last, texts, popped, phone: phone.state(), items: await shelf(), open: alive(win) && win.isVisible() && !win.isMinimized() }; },
+  // Notes, pinned texts, the timer and the switches. The page that changed them has them already.
+  save(part) {
+    for (const name of ["notes", "pins"]) if (Array.isArray(part[name])) state[name] = part[name];
+    if (part.timer && typeof part.timer === "object") state.timer = part.timer;
+    if (part.keepShots !== undefined) state.keepShots = !!part.keepShots;
+    if (part.strip) for (const tool of TOOLS) if (tool in part.strip) state.strip = { ...state.strip, [tool]: !!part.strip[tool] };
+    if (part.paper !== undefined) state.paper = !!part.paper;
+    if (["original", ...LOOKS].includes(part.apps)) state.apps = part.apps;
+    if (part.collect !== undefined) { state.parts = { ...state.parts, copied: !!part.collect }; if (!part.collect) { texts = []; tellTexts(); } }
+    writeState(); toAll({ type: "state", state }, this);
+  },
   grid: (on) => tell("grid", ...(on === undefined ? [] : [on ? 1 : 0])),
   dress(folder, hue, sign, pictures) {
     if (!onDesk.has(folder) || !Number.isInteger(hue) || hue < 0 || hue >= 360 || !/^[a-z0-9-]{1,30}$/.test(sign)) throw new Error("not allowed");
@@ -384,32 +439,29 @@ const asked = {
     tell("dressApp", link, file);
     lookSoon();
   },
-  shareAsk: () => toBars({ type: "share" }), // the notch draws them, then asks for "shared"
+  shareAsk: () => toAll({ type: "share" }), // the strip draws them, then asks for "shared"
   shared: () => tell("shared"),
   arrows: (on) => tell("arrows", on ? 1 : 0),
   undress: () => { tell("undress"); lookSoon(); },
-  settings() { openSettings(barOf(this)); },
+  app: (name) => openApp(typeof name === "string" ? name : ""),
+  toggle: () => (alive(win) && win.isVisible() && !win.isMinimized() && (win.isFocused() || Date.now() - left < 400) ? (closePop(), win.minimize()) : openApp()), // behind another window it comes forward
+  pop: (tab, x) => openPop(tab, x),
+  dragOver: (x) => { if (dragged) dragged = Date.now(); else if (x !== undefined && popped !== "shelf") openPop("shelf", x, true); },
+  away: () => closePop(),
+  width(n) { if (this !== strip?.webContents || !(n > 0 && n < 1000)) return; wide = Math.ceil(n); placeStrip(); },
+  frame: (what) => { if (!alive(win)) return; if (what === "close") win.close(); if (what === "min") win.minimize(); if (what === "max") win.isMaximized() ? win.unmaximize() : win.maximize(); },
   // From the welcome window: nothing on this PC changes before this.
   begin({ paper, apps, small, startup }) {
     Object.assign(state, { welcomed: true, paper: !!paper, apps: apps ? "paper" : "original" });
     writeState();
-    if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: !!startup });
-    start();
+    if (startup) starts(true);
+    start(true);
     if (small) tell("small");
     welcome.destroy();
   },
   leave: () => app.quit(),
   link: (name) => { if (Object.hasOwn(LINKS, name)) shell.openExternal(LINKS[name]); },
   logs: () => shell.showItemInFolder(data("log.txt")),
-  // From the settings window: only these.
-  set({ parts, hours24, paper, apps, bar }) {
-    if (["pill", "row"].includes(bar)) state.bar = bar;
-    if (parts) for (const part of ["time", "copied", "shelf", "notes", "snap", "calc"]) if (part in parts) state.parts = { ...state.parts, [part]: !!parts[part] };
-    if (hours24 !== undefined) state.hours24 = !!hours24;
-    if (paper !== undefined) state.paper = !!paper;
-    if (["original", ...LOOKS].includes(apps)) state.apps = apps;
-    writeState(); toBars({ type: "state", state });
-  },
   walls: () => tellWalls(),
   addWall: (from) => addWall(from),
   useWall: (name) => { wrong = ""; useWall(name && path.basename(String(name))); },
@@ -421,30 +473,26 @@ const asked = {
     await shell.trashItem(file).catch((error) => log(`wallpaper: ${error.message}`));
     tellWalls();
   },
+  async nextWall() {
+    const names = ["", ...(await fs.promises.readdir(WALLS).catch(() => [])).filter((name) => FILMS.test(name) || PHOTOS.test(name))];
+    if (names.length > 1) useWall(names[(names.indexOf(wallFile() && state.wall) + 1) % names.length]);
+  },
   playWall: () => { state.still = !state.still; writeState(); rest(); tellWalls(); },
-  forget(text) { toBars({ type: "forget", text }, this); },
-  room(open) { barOf(this).open = !!open; catchMouse(); },
-  shelf,
-  stash,
-  unstash: (name) => shell.trashItem(onShelf(name)), // to the Recycle Bin, so a slip can be undone
+  forget: (text) => { texts = texts.filter((t) => t !== text); tellTexts(); phone.gone(text); },
+  stash(paths) { if (dragged) { dragged = 0; front(pop); } return stash(paths.map(String)); },
+  async unstash(name) { await shell.trashItem(onShelf(name)); phone.gone(name); await tellShelf(); }, // to the Recycle Bin, so a slip can be undone
+  toPhone: (name) => { if (!fs.statSync(onShelf(name)).isDirectory()) needPhone(phone.send(name)); },
+  textToPhone(text) { text = String(text).trim().slice(0, 20000); if (!text) return; if (!texts.includes(text) && !state.pins?.includes(text)) keep(text); needPhone(phone.sendText(text)); },
+  phone: (what) => { ({ on: () => phone.on(true), off: () => phone.on(false), yes: () => phone.allow(true), no: () => phone.allow(false), next: phone.next, bye: phone.bye, firewall: () => shell.openExternal("windowsdefender://network/") })[what]?.(); },
   openFile: (name) => shell.openPath(onShelf(name)),
   copy: (text) => clipboard.writeText(String(text)),
-  icon: (key) => { if (known.has(key) || state.pinned?.some((p) => p.key === key || p.id === key)) tell("icon", key); },
-  launch: (id) => { if (known.has(id) || state.pinned?.some((p) => p.id === id)) tell("launch", id); },
-  activate: (id) => tell("activate", number(id)),
-  minimise: (id) => tell("minimise", number(id)),
-  close: (id) => tell("close", number(id)),
-  snip: () => { snipUntil = Date.now() + 120000; tell("snip"); },
-  notifications: () => tell("notifications"),
-  quick: () => tell("quick"),
-  peek,
-  wifi: () => shell.openExternal("ms-availablenetworks:"),
-  startup: (on) => { app.setLoginItemSettings({ openAtLogin: !!on }); return app.getLoginItemSettings().openAtLogin; },
-  power: (what) => { if (["lock", "sleep", "restart", "shutdown"].includes(what)) tell(what); },
+  snip: () => { closePop(); snipUntil = Date.now() + 120000; tell("snip"); },
+  startup: (on) => starts(!!on),
   quit: () => app.quit(),
 };
 ipcMain.handle("ask", (event, name, ...args) => {
-  if ((!barOf(event.sender) && event.sender !== settings?.webContents && !(event.sender === welcome?.webContents && ["load", "begin", "leave"].includes(name))) || !Object.hasOwn(asked, name)) throw new Error("not allowed");
+  const ours = [strip, pop, win].some((w) => alive(w) && w.webContents === event.sender), first = alive(welcome) && welcome.webContents === event.sender && ["begin", "leave"].includes(name);
+  if ((!ours && !first) || !Object.hasOwn(asked, name)) throw new Error("not allowed");
   return asked[name].apply(event.sender, args);
 });
 // Windows runs its own drag from here on, so the file can be dropped into any app.
@@ -457,34 +505,44 @@ ipcMain.on("drag", async (event, name) => {
   } catch (error) { log(`drag: ${error.message}`); }
 });
 
-function start() {
+// Started by Windows at sign-in there is only the strip; started by hand the window opens too.
+const QUIET = ["--quiet"];
+function starts(on) {
+  if (!app.isPackaged) return false;
+  if (on !== undefined) app.setLoginItemSettings({ openAtLogin: on, args: QUIET });
+  return app.getLoginItemSettings({ args: QUIET }).openAtLogin;
+}
+function start(byHand) {
   log(`start ${app.getVersion()} on ${process.getSystemVersion()}, scale ${screen.getPrimaryDisplay().scaleFactor}`);
+  if (app.isPackaged && app.getLoginItemSettings().openAtLogin) starts(true); // version 1 wrote it without "--quiet"
   startHelper();
+  openStrip();
+  makePop();
   fit();
   watchDesk();
-  setInterval(catchMouse, 50);
-  // Not "workArea": keeping room for the notch changes that itself, and answering it would go round for ever.
-  screen.on("display-metrics-changed", (event, display, what) => { if (what.some((name) => name !== "workArea")) changed(); });
+  setInterval(checkTimer, 500);
+  if (byHand) openApp();
+  screen.on("display-metrics-changed", changed);
   screen.on("display-added", changed);
   screen.on("display-removed", changed);
   for (const [name, off] of [["lock-screen", true], ["suspend", true], ["unlock-screen", false], ["resume", false]]) powerMonitor.on(name, () => { away = off; rest(); });
-  globalShortcut.register("Control+Alt+Q", () => app.quit()); // always a way out
 }
 app.whenReady().then(() => {
-  if (state.welcomed) return start();
+  if (state.welcomed) return start(!process.argv.includes(QUIET[0]));
   welcome = page("welcome.html", { width: 760, height: 560, resizable: false, maximizable: false, fullscreenable: false, center: true, backgroundColor: "#10141d", title: "Welcome to CoolBar" });
   welcome.webContents.once("did-finish-load", () => welcome.show());
   welcome.on("closed", () => { if (!state.welcomed) app.quit(); });
 });
-// The icon was clicked again while CoolBar runs: show the settings, so something is seen to happen.
-app.on("second-instance", () => { if (welcome && !welcome.isDestroyed()) welcome.focus(); else if (screens.size) openSettings([...screens.values()][0]); });
-app.on("window-all-closed", () => {}); // a screen may be on its way back
+// The icon was clicked again while CoolBar runs.
+app.on("second-instance", () => { if (alive(welcome)) welcome.focus(); else if (ready) openApp(); });
+app.on("window-all-closed", () => {}); // the strip stays
 app.on("before-quit", (event) => {
   if (quitting) return;
   quitting = true;
   event.preventDefault();
+  phone.on(false);
   if (show) { show.removeAllListeners(); show.disconnect(); }
   if (!helper) return app.exit();
-  helper.stdin.end(); // the helper puts Windows back, then its exit ends the app
+  helper.stdin.end(); // its exit ends the app
   setTimeout(() => app.exit(), 4000);
 });

@@ -1,6 +1,6 @@
 // CoolBar helper: the only part that talks to Windows itself.
 // Reads one command per line on stdin (fields split by tabs), writes one JSON object per line on stdout.
-// It hides the taskbar, and puts it back when told to, when stdin closes, or when the app dies.
+// The Windows taskbar stays as it is. This says where its free space is and keeps CoolBar's strip on top of it.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -21,12 +21,10 @@ static class Helper
     [StructLayout(LayoutKind.Sequential)] struct RECT { public int L, T, R, B; }
     [StructLayout(LayoutKind.Sequential)] struct APPBARDATA { public int cbSize; public IntPtr hWnd; public uint msg, edge; public RECT rc; public IntPtr lParam; }
     [StructLayout(LayoutKind.Sequential)] struct MONITORINFO { public int cbSize; public RECT rcMonitor, rcWork; public uint flags; }
-    [StructLayout(LayoutKind.Sequential)] struct INPUT { public uint type; public int pad; public int dx, dy; public uint data, flags, time; public IntPtr extra; }
     [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc p, IntPtr l);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string c, string t);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr p, IntPtr a, string c, string t);
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int n);
-    [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr h, int n);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
     [DllImport("user32.dll")] static extern bool IsWindow(IntPtr h);
     [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
@@ -38,40 +36,28 @@ static class Helper
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
-    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
     [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr h, uint f);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool GetMonitorInfo(IntPtr m, ref MONITORINFO i);
     delegate bool MonitorProc(IntPtr m, IntPtr dc, ref RECT r, IntPtr l);
-    [DllImport("user32.dll")] static extern bool EnumDisplayMonitors(IntPtr dc, IntPtr clip, MonitorProc p, IntPtr l);
-    [DllImport("shcore.dll")] static extern int GetDpiForMonitor(IntPtr m, int type, out uint x, out uint y);
     [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr c);
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
-    [DllImport("user32.dll")] static extern uint SendInput(uint n, INPUT[] i, int size);
     [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, IntPtr extra);
-    [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
-    [DllImport("user32.dll")] static extern bool LockWorkStation();
     [DllImport("user32.dll")] static extern uint GetClipboardSequenceNumber();
     [DllImport("user32.dll")] static extern bool IsClipboardFormatAvailable(uint f);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern uint RegisterClipboardFormat(string s);
     [DllImport("shell32.dll")] static extern IntPtr SHAppBarMessage(uint m, ref APPBARDATA d);
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out int v, int n);
-    [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint a, bool i, uint p);
-    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool QueryFullProcessImageName(IntPtr p, uint f, StringBuilder s, ref int n);
     [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = false)] static extern void SHCreateItemFromParsingName(string p, IntPtr b, [In] ref Guid g, [MarshalAs(UnmanagedType.Interface)] out IImageFactory o);
-    [DllImport("shell32.dll")] static extern int SHGetPropertyStoreForWindow(IntPtr h, [In] ref Guid g, [MarshalAs(UnmanagedType.Interface)] out IPropertyStore o);
     [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr h);
     [DllImport("gdi32.dll")] static extern int GetDIBits(IntPtr dc, IntPtr bmp, uint start, uint lines, byte[] bits, ref BITMAPINFO bi, uint use);
     [DllImport("gdi32.dll", EntryPoint = "GetObjectW")] static extern int GetObject(IntPtr h, int n, ref BITMAP b);
     [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr h);
     [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr h, IntPtr dc);
-    [DllImport("ole32.dll")] static extern int PropVariantClear(ref PROPVARIANT v);
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern void SHChangeNotify(int what, uint how, string item, IntPtr other);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool MoveFileEx(string from, string to, uint how);
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct FOLDERSETTINGS { public int size; public uint mask; public IntPtr view, template; public int templateSize; public IntPtr version, tip; public int tipSize; public IntPtr clsid; public uint flags; [MarshalAs(UnmanagedType.LPWStr)] public string icon; public int iconSize, index; public IntPtr logo; public int logoSize; }
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern int SHGetSetFolderCustomSettings(ref FOLDERSETTINGS s, string folder, uint how);
-    [DllImport("powrprof.dll")] static extern bool SetSuspendState(bool hibernate, bool force, bool noWake);
 
     [StructLayout(LayoutKind.Sequential)] struct SIZE { public int W, H; }
     [StructLayout(LayoutKind.Sequential)] struct BITMAP { public int type, w, h, stride; public ushort planes, bpp; public IntPtr bits; }
@@ -130,9 +116,6 @@ static class Helper
 
     // ---- taskbar, icons and work area
     static string StateFile { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CoolBar", "windows-state.txt"); } }
-    static volatile bool shellHidden;
-    static bool peek; // the taskbar is let back in, for the small icons that live there
-    static int strip;
     static IEnumerable<IntPtr> Taskbars()
     {
         IntPtr h = FindWindow("Shell_TrayWnd", null);
@@ -152,101 +135,9 @@ static class Helper
         d.cbSize = Marshal.SizeOf(d);
         return d;
     }
-    static void Hide(int height)
+    static void Restore() // version 1 hid the taskbar and wrote down how it was; this puts it back
     {
-        strip = height;
-        // The first hide writes down how Windows looked. A later one, after a crash, must not overwrite that.
-        if (!File.Exists(StateFile))
-        {
-            var get = Bar(0);
-            int icons = DesktopIcons() == IntPtr.Zero || IsWindowVisible(DesktopIcons()) ? 1 : 0;
-            Directory.CreateDirectory(Path.GetDirectoryName(StateFile));
-            File.WriteAllText(StateFile, (int)SHAppBarMessage(4, ref get) + " " + icons);
-        }
-        shellHidden = true;
-        KeepHidden();
-    }
-    // Explorer brings the taskbar back now and then, and forgets everything when it restarts.
-    static IntPtr taskbar;
-    static int returns;
-    static DateTime minute;
-    static void KeepHidden()
-    {
-        var now = FindWindow("Shell_TrayWnd", null);
-        if (now == IntPtr.Zero) return; // Explorer is starting again
-        if (now != taskbar)
-        {
-            taskbar = now;
-            Release();
-            var set = Bar(1); // auto-hide, so Windows gives the taskbar's own strip back to other windows
-            SHAppBarMessage(10, ref set);
-        }
-        Reserve();
-        // Never a tug-of-war: if something keeps bringing the taskbar back, leave it to slide away by itself.
-        if (DateTime.UtcNow - minute > TimeSpan.FromMinutes(1)) { minute = DateTime.UtcNow; returns = 0; }
-        if (!peek && returns <= 10)
-        {
-            var back = Taskbars().Where(IsWindowVisible).ToList();
-            if (back.Count > 0 && ++returns > 10) throw new Exception("the taskbar keeps coming back, leaving it for a minute");
-            foreach (var h in back) ShowWindow(h, 0);
-        }
-    }
-
-    // The room for the notch is asked for the way docked toolbars do it: once for each screen, and Windows itself keeps it free.
-    static System.Windows.Forms.Control pump; // lives on a thread that answers Windows' messages
-    static readonly List<System.Windows.Forms.NativeWindow> strips = new List<System.Windows.Forms.NativeWindow>();
-    static string reserved = "";
-    static void Reserve()
-    {
-        var want = new List<RECT>();
-        EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (IntPtr m, IntPtr dc, ref RECT r, IntPtr l) =>
-        {
-            uint x = 96, y = 96;
-            if (GetDpiForMonitor(m, 0, out x, out y) != 0) y = 96;
-            want.Add(new RECT { L = r.L, T = r.B - (int)Math.Round(strip * y / 96.0), R = r.R, B = r.B });
-            return true;
-        }, IntPtr.Zero);
-        string key = string.Join(" ", want.Select(r => r.L + "," + r.T + "," + r.R + "," + r.B));
-        if (key == reserved) return;
-        Release();
-        if (pump == null)
-        {
-            var up = new ManualResetEvent(false);
-            var t = new Thread(() => { pump = new System.Windows.Forms.Control(); var made = pump.Handle; up.Set(); System.Windows.Forms.Application.Run(); }) { IsBackground = true };
-            t.SetApartmentState(ApartmentState.STA);
-            t.Start();
-            up.WaitOne();
-        }
-        foreach (var r in want)
-        {
-            var window = new System.Windows.Forms.NativeWindow();
-            pump.Invoke((Action)(() => window.CreateHandle(new System.Windows.Forms.CreateParams { Caption = "CoolBar strip", ExStyle = 0x80, X = r.L, Y = r.T, Width = r.R - r.L, Height = r.B - r.T, Style = unchecked((int)0x80000000) })));
-            strips.Add(window);
-            var d = new APPBARDATA { hWnd = window.Handle, msg = 0x8001, edge = 3, rc = r };
-            d.cbSize = Marshal.SizeOf(d);
-            SHAppBarMessage(0, ref d);
-            SHAppBarMessage(2, ref d); // Windows moves it up if another toolbar is already there
-            d.rc.T = d.rc.B - (r.B - r.T);
-            SHAppBarMessage(3, ref d);
-        }
-        reserved = key;
-        Say("{\"type\":\"note\",\"text\":" + Q("strips " + key) + "}");
-    }
-    static void Release()
-    {
-        foreach (var window in strips)
-        {
-            var d = new APPBARDATA { hWnd = window.Handle };
-            d.cbSize = Marshal.SizeOf(d);
-            SHAppBarMessage(1, ref d);
-            pump.Invoke((Action)window.DestroyHandle);
-        }
-        strips.Clear();
-        reserved = "";
-    }
-    static void Restore()
-    {
-        shellHidden = false;
+        if (!File.Exists(StateFile)) return;
         int state = 0, icons = 1;
         try
         {
@@ -254,7 +145,6 @@ static class Helper
             state = n[0]; icons = n[n.Length - 1];
         }
         catch (Exception) { }
-        Release();
         bool away = false;
         for (int i = 0; i < 40 && FindWindow("Shell_TrayWnd", null) == IntPtr.Zero; i++) { away = true; Thread.Sleep(500); }
         if (away) Thread.Sleep(4000); // Explorer is starting again: without it the taskbar would stay on auto-hide
@@ -262,8 +152,97 @@ static class Helper
         if (icons == 1 && DesktopIcons() != IntPtr.Zero) ShowWindow(DesktopIcons(), 5);
         // Switching auto-hide on and then back makes Windows work out the free area of every screen again.
         foreach (int n in new[] { 1, state }) { var set = Bar(n); SHAppBarMessage(10, ref set); }
-        taskbar = IntPtr.Zero;
         try { File.Delete(StateFile); } catch (Exception) { }
+    }
+
+    // ---- the free space on the taskbar, asked from Windows' own description of it (UI Automation)
+    [ComImport, Guid("30cbe57d-d9d0-452a-ab13-7ac5ac4825ee"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAutomation
+    {
+        void a1(); void a2(); void a3(); [PreserveSig] int ElementFromHandle(IntPtr h, out IElement e); void a5(); void a6(); void a7(); void a8(); void a9(); void a10(); void a11(); void a12(); void a13(); void a14(); void a15(); void a16(); void a17();
+        void CreateCacheRequest(out ICache c); void a19(); void a20(); void CreatePropertyCondition(int property, [MarshalAs(UnmanagedType.Struct)] object value, [MarshalAs(UnmanagedType.IUnknown)] out object condition);
+    }
+    [ComImport, Guid("d22108aa-8ac5-49a5-837b-37bbb3d7591e"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IElement
+    {
+        void a1(); void a2(); void a3(); void a4(); void a5(); [PreserveSig] int FindAllBuildCache(int scope, [MarshalAs(UnmanagedType.IUnknown)] object condition, ICache cache, out IElements found); void a7(); void a8(); void a9();
+        void GetCachedPropertyValue(int property, [MarshalAs(UnmanagedType.Struct)] out object value);
+    }
+    [ComImport, Guid("14314595-b4bc-4055-95f2-58f2e42c9855"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IElements { void Length(out int n); void At(int i, out IElement e); }
+    [ComImport, Guid("b32a92b5-bc25-4078-9c08-d7ee95c48e03"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface ICache { void AddProperty(int property); }
+    static IAutomation automation;
+    static string lastSpot = "", lastButtons = "";
+    static int free0, free1; // the free space, kept while Windows gives no answer
+    static readonly AutoResetEvent look = new AutoResetEvent(false);
+    static void Spot()
+    {
+        IntPtr h = FindWindow("Shell_TrayWnd", null);
+        RECT r, n;
+        if (h == IntPtr.Zero || !GetWindowRect(h, out r)) { if (lastSpot != "") Say("{\"type\":\"spot\",\"shown\":false}"); lastSpot = ""; return; } // Explorer is starting again
+        var m = new MONITORINFO();
+        m.cbSize = Marshal.SizeOf(m);
+        GetMonitorInfo(MonitorFromWindow(h, 2), ref m);
+        // A taskbar that hides itself leaves a line of two pixels. One on the side of the screen has no room for the strip.
+        bool shown = IsWindowVisible(h) && r.R - r.L > r.B - r.T && Math.Min(r.B, m.rcMonitor.B) - Math.Max(r.T, m.rcMonitor.T) > 10;
+        IntPtr tray = FindWindowEx(h, IntPtr.Zero, "TrayNotifyWnd", null);
+        int end = tray != IntPtr.Zero && GetWindowRect(tray, out n) && n.L > r.L && n.L < r.R ? n.L : r.R - (r.B - r.T) * 5;
+        if (shown) Try("free space", () =>
+        {
+            if (automation == null) automation = (IAutomation)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("ff48dba4-60ef-4201-aa87-54103eef594e")));
+            IElement bar; IElements found; ICache cache; object buttons;
+            if (automation.ElementFromHandle(h, out bar) != 0 || bar == null) return;
+            automation.CreateCacheRequest(out cache);
+            cache.AddProperty(30001); cache.AddProperty(30011); // where it is, and its id
+            automation.CreatePropertyCondition(30003, 50000, out buttons); // only buttons
+            if (bar.FindAllBuildCache(4, buttons, cache, out found) != 0 || found == null) return;
+            int count, left = 0, right = end;
+            found.Length(out count);
+            var widgets = new List<int>();
+            for (int i = 0; i < count; i++)
+            {
+                IElement e; object where, id;
+                found.At(i, out e);
+                e.GetCachedPropertyValue(30001, out where);
+                e.GetCachedPropertyValue(30011, out id);
+                Marshal.ReleaseComObject(e);
+                var box = where as double[];
+                if (box == null || box.Length < 4 || box[2] < 1) continue;
+                int from = (int)box[0], to = (int)(box[0] + box[2]);
+                if ((id as string) == "WidgetsButton") widgets.Add(from);
+                else if (to <= end + 2 && from >= r.L) left = Math.Max(left, to); // Start, search and the apps
+            }
+            foreach (int w in widgets) if (w >= left) right = Math.Min(right, w);
+            if (left > 0) { free0 = left; free1 = right; }
+            string say = count + " buttons, free " + free0 + " to " + free1 + ", taskbar " + r.L + "," + r.T + "," + r.R + "," + r.B;
+            if (lastButtons == "") Say("{\"type\":\"note\",\"text\":" + Q(lastButtons = say) + "}"); // once in the log, for when it sits in the wrong place
+        });
+        if (free0 <= r.L || free0 > end) { free0 = end; free1 = end; } // no answer: next to the clock
+        string json = "{\"type\":\"spot\",\"shown\":" + (shown ? "true" : "false") + ",\"bar\":[" + r.L + "," + r.T + "," + r.R + "," + r.B + "],\"left\":" + free0 + ",\"right\":" + Math.Min(free1, end) + "}";
+        if (json != lastSpot) Say(lastSpot = json);
+    }
+    // The taskbar comes to the front when it is clicked, over the strip. Windows says so, and the strip goes back on top at once.
+    delegate void WinEvent(IntPtr hook, uint what, IntPtr h, int o, int c, uint thread, uint time);
+    [DllImport("user32.dll")] static extern IntPtr SetWinEventHook(uint from, uint to, IntPtr module, WinEvent run, uint process, uint thread, uint flags);
+    static WinEvent changedFront;
+    static IntPtr top;
+    static void KeepTop()
+    {
+        IntPtr bar = FindWindow("Shell_TrayWnd", null), h = top;
+        if (top == IntPtr.Zero || bar == IntPtr.Zero || !IsWindowVisible(top)) return;
+        for (int i = 0; i < 500 && (h = GetWindow(h, 3)) != IntPtr.Zero; i++)
+            if (h == bar) { SetWindowPos(top, (IntPtr)(-1), 0, 0, 0, 0, 0x4013); return; }
+    }
+    static void WatchTaskbar()
+    {
+        new Thread(() => { while (true) { Try("taskbar", Spot); look.WaitOne(1500); Thread.Sleep(120); } }) { IsBackground = true }.Start();
+        new Thread(() =>
+        {
+            changedFront = (hook, what, h, o, c, thread, time) => { KeepTop(); look.Set(); };
+            SetWinEventHook(3, 3, IntPtr.Zero, changedFront, 0, 0, 0);
+            System.Windows.Forms.Application.Run();
+        }) { IsBackground = true }.Start();
     }
 
     // ---- a wallpaper of ours: a window that lives between the desktop icons and the Windows wallpaper
@@ -349,44 +328,9 @@ static class Helper
     }
     static bool Saver { get { POWERSTATUS s; return saving || (GetSystemPowerStatus(out s) && s.Saver == 1); } }
 
-    // ---- open windows
+    // ---- open windows: only which screens they cover, so a video wallpaper can rest and the strip can leave a film alone
     static uint appPid;
-    static IntPtr lastActive;
     static string lastWindows = "";
-    static readonly Dictionary<uint, string> paths = new Dictionary<uint, string>();
-    static readonly Dictionary<string, string> names = new Dictionary<string, string>();
-    static string PathOf(uint pid)
-    {
-        string path;
-        if (paths.TryGetValue(pid, out path)) return path;
-        IntPtr p = OpenProcess(0x1000, false, pid);
-        var s = new StringBuilder(1024);
-        int n = s.Capacity;
-        path = p != IntPtr.Zero && QueryFullProcessImageName(p, 0, s, ref n) ? s.ToString() : "";
-        if (p != IntPtr.Zero) CloseHandle(p);
-        return paths[pid] = path;
-    }
-    static string NameOf(string path, string title)
-    {
-        string name;
-        if (names.TryGetValue(path, out name)) return name;
-        try { name = FileVersionInfo.GetVersionInfo(path).FileDescription; } catch (Exception) { }
-        if (string.IsNullOrWhiteSpace(name)) name = Path.GetFileNameWithoutExtension(path);
-        return names[path] = string.IsNullOrWhiteSpace(name) ? title : name.Trim();
-    }
-    static string AppIdOf(IntPtr h)
-    {
-        var g = typeof(IPropertyStore).GUID;
-        IPropertyStore store;
-        if (SHGetPropertyStoreForWindow(h, ref g, out store) != 0) return "";
-        var key = new PROPERTYKEY { id = new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"), pid = 5 };
-        PROPVARIANT v;
-        store.GetValue(ref key, out v);
-        string id = v.vt == 31 ? Marshal.PtrToStringUni(v.p) : "";
-        PropVariantClear(ref v);
-        Marshal.ReleaseComObject(store);
-        return id;
-    }
     static bool OnTaskbar(IntPtr h)
     {
         if (!IsWindowVisible(h)) return false;
@@ -400,8 +344,6 @@ static class Helper
     }
     static void Windows()
     {
-        var list = new List<string>();
-        var alive = new HashSet<uint>();
         var covered = new HashSet<string>();
         EnumWindows((h, l) =>
         {
@@ -409,7 +351,6 @@ static class Helper
             {
                 uint pid;
                 GetWindowThreadProcessId(h, out pid);
-                alive.Add(pid);
                 if (pid == appPid || !OnTaskbar(h)) return;
                 // shortcut: one window has to fill the screen; two halves side by side do not count
                 RECT w;
@@ -417,45 +358,32 @@ static class Helper
                 on.cbSize = Marshal.SizeOf(on);
                 if (!IsIconic(h) && GetWindowRect(h, out w) && GetMonitorInfo(MonitorFromWindow(h, 2), ref on) && w.L <= on.rcWork.L && w.T <= on.rcWork.T && w.R >= on.rcWork.R && w.B >= on.rcWork.B)
                     covered.Add("[" + (on.rcMonitor.L + on.rcMonitor.R) / 2 + "," + (on.rcMonitor.T + on.rcMonitor.B) / 2 + "]");
-                string path = PathOf(pid), title = Text(h), key = path, name = NameOf(path, title);
-                if (Class(h) == "ApplicationFrameWindow") // Store apps all live in one Windows process: tell them apart by app id
-                {
-                    string id = AppIdOf(h);
-                    if (id != "") { key = "shell:AppsFolder\\" + id; name = title; }
-                }
-                else if (Class(h) == "Chrome_WidgetWin_1") // a website installed as an app is its own app, not one more browser window
-                {
-                    string id = AppIdOf(h);
-                    if (id.Contains("_crx_")) { key = "shell:AppsFolder\\" + id; name = title; }
-                }
-                list.Add("{\"id\":" + (long)h + ",\"key\":" + Q(key) + ",\"name\":" + Q(name) + ",\"title\":" + Q(title) + ",\"min\":" + (IsIconic(h) ? "true" : "false") + "}");
             });
             return true;
         }, IntPtr.Zero);
-        foreach (var gone in paths.Keys.Where(p => !alive.Contains(p)).ToList()) paths.Remove(gone); // Windows gives the number to another program later
-        list.Sort(StringComparer.Ordinal); // z-order changes on every click, which is not news
-        IntPtr top = GetForegroundWindow();
+        IntPtr front = GetForegroundWindow();
         uint owner;
-        GetWindowThreadProcessId(top, out owner);
-        if (owner != appPid) lastActive = top; // a click on the notch must not make the app you were in look inactive
+        GetWindowThreadProcessId(front, out owner);
         string full = "false";
         RECT r;
-        string topClass = Class(top);
-        if (owner != appPid && topClass != "Progman" && topClass != "WorkerW" && topClass != "" && GetWindowRect(top, out r))
+        string topClass = Class(front);
+        if (owner != appPid && topClass != "Progman" && topClass != "WorkerW" && topClass != "" && GetWindowRect(front, out r))
         {
             var m = new MONITORINFO();
             m.cbSize = Marshal.SizeOf(m);
-            if (GetMonitorInfo(MonitorFromWindow(top, 2), ref m))
+            if (GetMonitorInfo(MonitorFromWindow(front, 2), ref m))
                 // A window with a title bar is only maximised. The screen is named by its middle.
-                if (IsWindowVisible(top) && ((long)GetWindowLongPtr(top, -16) & 0xC00000) != 0xC00000 && r.L <= m.rcMonitor.L && r.T <= m.rcMonitor.T && r.R >= m.rcMonitor.R && r.B >= m.rcMonitor.B) full = "[" + (m.rcMonitor.L + m.rcMonitor.R) / 2 + "," + (m.rcMonitor.T + m.rcMonitor.B) / 2 + "]";
+                if (IsWindowVisible(front) && ((long)GetWindowLongPtr(front, -16) & 0xC00000) != 0xC00000 && r.L <= m.rcMonitor.L && r.T <= m.rcMonitor.T && r.R >= m.rcMonitor.R && r.B >= m.rcMonitor.B) full = "[" + (m.rcMonitor.L + m.rcMonitor.R) / 2 + "," + (m.rcMonitor.T + m.rcMonitor.B) / 2 + "]";
         }
-        string json = "{\"type\":\"windows\",\"active\":" + (long)lastActive + ",\"full\":" + full + ",\"covered\":[" + string.Join(",", covered.OrderBy(c => c)) + "],\"list\":[" + string.Join(",", list) + "]}";
+        string json = "{\"type\":\"windows\",\"full\":" + full + ",\"covered\":[" + string.Join(",", covered.OrderBy(c => c)) + "]}";
         if (json != lastWindows) Say(lastWindows = json);
     }
-    static void Activate(IntPtr h)
+    [StructLayout(LayoutKind.Sequential)] struct INPUT { public uint type; public int pad; public int dx, dy; public uint data, flags, time; public IntPtr extra; }
+    [DllImport("user32.dll")] static extern uint SendInput(uint n, INPUT[] i, int size);
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+    static void Front(IntPtr h)
     {
-        if (!IsWindow(h)) return;
-        if (IsIconic(h)) ShowWindowAsync(h, 9);
+        if (!IsWindowVisible(h) || GetForegroundWindow() == h) return;
         // Windows only lets a program that just had input bring a window forward. An empty mouse event counts.
         SendInput(1, new[] { new INPUT() }, Marshal.SizeOf(typeof(INPUT)));
         SetForegroundWindow(h);
@@ -499,25 +427,6 @@ static class Helper
         finally { DeleteObject(hbmp); }
     }
     static object Get(object o, string name, BindingFlags how, params object[] args) { return o.GetType().InvokeMember(name, how, null, o, args); }
-    static void Apps()
-    {
-        object shell = Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application"));
-        object folder = Get(shell, "NameSpace", BindingFlags.InvokeMethod, "shell:AppsFolder");
-        object items = Get(folder, "Items", BindingFlags.InvokeMethod);
-        int count = (int)Get(items, "Count", BindingFlags.GetProperty);
-        var list = new List<string>();
-        for (int i = 0; i < count; i++)
-        {
-            object item = Get(items, "Item", BindingFlags.InvokeMethod, i);
-            string name = (string)Get(item, "Name", BindingFlags.GetProperty), id = "shell:AppsFolder\\" + (string)Get(item, "Path", BindingFlags.GetProperty);
-            if (name.IndexOf("uninstall", StringComparison.OrdinalIgnoreCase) >= 0) continue;
-            string target = "";
-            try { target = Get(item, "ExtendedProperty", BindingFlags.InvokeMethod, "System.Link.TargetParsingPath") as string ?? ""; } catch (Exception) { }
-            list.Add("{\"id\":" + Q(id) + ",\"name\":" + Q(name) + ",\"key\":" + Q(target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? target : id) + "}");
-        }
-        Say("{\"type\":\"apps\",\"list\":[" + string.Join(",", list) + "]}");
-    }
-
     // ---- the desktop icons stay Windows' own: here they only get their size, their grid and the look of the folders
     static string Own(string name) { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CoolBar", name); }
     static IFolderView2 DesktopView()
@@ -806,25 +715,6 @@ static class Helper
     // The usual version call answers "Windows 8" to programs like this one.
     static int Build { get { int n; using (var k = Registry.LocalMachine.OpenSubKey("SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion")) return k != null && int.TryParse(k.GetValue("CurrentBuildNumber") as string, out n) ? n : 0; } }
 
-    // Icons are drawn one after another on a thread of their own: a few hundred at once would stall the machine.
-    static readonly Queue<string> wanted = new Queue<string>();
-    static bool drawing;
-    static void Draw(string item)
-    {
-        lock (wanted) { wanted.Enqueue(item); if (drawing) return; drawing = true; }
-        Background("icons", () =>
-        {
-            while (true)
-            {
-                string next;
-                lock (wanted) { if (wanted.Count == 0) { drawing = false; return; } next = wanted.Dequeue(); }
-                string png = "";
-                try { png = Icon(next, 48); } catch (Exception) { } // no icon: the notch shows a letter
-                Say("{\"type\":\"icon\",\"key\":" + Q(next) + ",\"png\":\"" + png + "\"}");
-            }
-        });
-    }
-
     static void Background(string what, Action run)
     {
         var t = new Thread(() => Try(what, run)) { IsBackground = true };
@@ -838,8 +728,8 @@ static class Helper
         Func<int, IntPtr> window = i => (IntPtr)long.Parse(arg(i));
         switch (c[0])
         {
-            case "hide": Hide(int.Parse(arg(1))); break;
-            case "restore": Restore(); break;
+            case "front": Front(window(1)); break;
+            case "top": top = window(1); KeepTop(); break;
             case "folders": Background("folders", Folders); break;
             case "grid": Background("grid", () => { lock (gridGate) Grid(arg(1)); }); break;
             case "dress": Dress(arg(1), arg(2)); break;
@@ -850,23 +740,10 @@ static class Helper
             case "arrows": Background("arrows", () => { if (arg(1) != "") Elevated("arrows " + (arg(1) == "1" ? "1" : "0")); Arrows(); }); break;
             case "small": Background("small", () => { lock (gridGate) { var view = DesktopView(); Remember(view); view.SetViewModeAndIconSize(1, 32); } }); break;
             case "undress": foreach (var d in MyFolders()) Try("undress", () => Dress(d.FullName, "")); break;
-            case "activate": Activate(window(1)); break;
-            case "minimise": ShowWindowAsync(window(1), 6); break;
-            case "close": PostMessage(window(1), 0x10, IntPtr.Zero, IntPtr.Zero); break; // asks, like the X button, so unsaved work still gets its question
-            case "launch": Process.Start(new ProcessStartInfo("explorer.exe", "\"" + arg(1).Replace("\"", "") + "\"") { UseShellExecute = true }); break;
-            case "apps": Background("apps", Apps); break;
-            case "icon": Draw(arg(1)); break;
             case "snip": Press(0x5B, 0x10, (byte)'S'); break; // Win+Shift+S, the Windows snipping tool
-            case "peek": peek = arg(1) == "1"; if (peek) foreach (var h in Taskbars()) ShowWindow(h, 5); break;
-            case "quick": Press(0x5B, (byte)'A'); break; // Win+A, the quick settings of Windows
-            case "notifications": Press(0x5B, (byte)(Build >= 22000 ? 'N' : 'A')); break;
-            case "lock": LockWorkStation(); break;
-            case "sleep": Background("sleep", () => SetSuspendState(false, false, false)); break;
-            case "restart": Restore(); Process.Start("shutdown.exe", "/r /t 0"); break;
-            case "shutdown": Restore(); Process.Start("shutdown.exe", "/s /t 0"); break;
             case "wall": Wall((IntPtr)long.Parse(arg(1)), int.Parse(arg(2)), int.Parse(arg(3))); break;
             case "unwall": Unwall(); break;
-            case "refresh": lastWindows = lastSensors = ""; break;
+            case "refresh": lastWindows = lastSensors = lastSpot = ""; look.Set(); break;
         }
     }
 
@@ -898,7 +775,8 @@ static class Helper
         reader.Start();
         Process app = null;
         try { app = Process.GetProcessById((int)appPid); } catch (ArgumentException) { ended = true; }
-        AppDomain.CurrentDomain.ProcessExit += (s, e) => { if (shellHidden) Restore(); };
+        Try("restore", Restore);
+        WatchTaskbar();
         for (int tick = 0; !ended && !app.HasExited; tick++)
         {
             while (true)
@@ -907,13 +785,12 @@ static class Helper
                 lock (commands) { if (commands.Count == 0) break; line = commands.Dequeue(); }
                 Try(line.Split('\t')[0], () => Do(line.Split('\t')));
             }
-            if (shellHidden && tick % 4 == 0) Try("keep", KeepHidden);
+            Try("top", KeepTop);
             Try("windows", Windows);
             Try("clipboard", Clip);
             if (tick % 4 == 0) { Try("sensors", ReportSensors); Try("walls", KeepWalls); }
             wake.WaitOne(300);
         }
-        if (shellHidden || File.Exists(StateFile)) Restore();
         return 0;
     }
 }

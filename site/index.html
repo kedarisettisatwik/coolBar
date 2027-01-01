@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>CoolBar, a small bar in place of the Windows taskbar</title>
-<meta name="description" content="CoolBar keeps your apps, copied text, files, notes and a timer in one small bar at the bottom of the Windows screen. Free and open source.">
+<title>CoolBar, small tools on your Windows taskbar</title>
+<meta name="description" content="A timer, copied texts, screenshots and a file box on your Windows taskbar. Send files and texts to your phone and back. Free and open source.">
 <meta property="og:title" content="CoolBar">
-<meta property="og:description" content="One small bar instead of the Windows taskbar. Free and open source.">
+<meta property="og:description" content="Small tools on your Windows taskbar, and files to your phone and back. Free and open source.">
 <meta property="og:image" content="https://kedarisettisatwik.github.io/coolBar/img/share.jpg">
 <meta name="theme-color" content="#050916">
 <link rel="icon" href="img/icon.png">
-<link rel="preload" href="bar/fonts/urbanist-500.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/urbanist-500.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -22,14 +22,13 @@
   </header>
   <main class="wrap hero" id="top">
     <div>
-      <h1>One small bar instead of the taskbar</h1>
-      <p>Your apps, copied text, files, notes and a timer, in one place on Windows.</p>
+      <h1>Small tools, right on your taskbar</h1>
+      <p>A timer, your copied texts, screenshots and a file box next to your apps. And a quick way to send things to your phone and back.</p>
       <div class="acts">
         <a class="go" href="https://github.com/kedarisettisatwik/coolBar/releases/latest/download/CoolBar-Setup.exe"><svg aria-hidden="true"><use href="#i-download"/></svg>Download for Windows</a>
         <a class="quiet" href="#install">How to install</a>
       </div>
-      <p class="hint">The bar at the bottom of this page is the real one. Click anything on it.</p>
-      <p class="hint small">CoolBar runs on Windows PCs. Open this page there to try it.</p>
+      <p class="hint">Free and open source, for Windows 10 and 11.</p>
     </div>
     <ul class="icons" aria-hidden="true">
       <li><img src="img/folder-photos.webp" alt="" width="72" height="72">Photos</li>
@@ -45,15 +44,21 @@
 </div>
 
 <section class="wrap tools">
-  <div><h2>Six tools, one click away</h2><p class="live">Pick one and it opens in the bar below. Turn off the ones you don't need.</p></div>
+  <div><h2>One click away, next to your apps</h2><p>The Windows taskbar stays as it is. CoolBar adds its icon and the tools you choose.</p><img src="img/new-time.webp" alt="The timer, opened from the taskbar" width="360" height="348" loading="lazy"></div>
   <ul>
-    <li><button data-open="copied"><svg aria-hidden="true"><use href="#i-clipboard"/></svg><span><b>Copied text</b>The last 30 texts you copied</span></button></li>
-    <li><button data-open="shelf"><svg aria-hidden="true"><use href="#i-inbox"/></svg><span><b>Files</b>Drop files here, drag them out later</span></button></li>
-    <li><button data-open="notes"><svg aria-hidden="true"><use href="#i-square-pen"/></svg><span><b>Notes</b>Short ones, pinned to the top if you like</span></button></li>
-    <li><button data-open="time"><svg aria-hidden="true"><use href="#i-timer"/></svg><span><b>Timer</b>With a focus mode that hides the apps you choose</span></button></li>
-    <li><button data-open="calc"><svg aria-hidden="true"><use href="#i-calculator"/></svg><span><b>Calculator</b>By mouse or keyboard</span></button></li>
-    <li><button data-open="apps"><svg aria-hidden="true"><use href="#i-layout-grid"/></svg><span><b>All apps</b>Search every app and pin your favourites</span></button></li>
+    <li><svg aria-hidden="true"><use href="#i-timer"/></svg><span><b>Timer and stopwatch</b>The time shows on the taskbar while it runs</span></li>
+    <li><svg aria-hidden="true"><use href="#i-clipboard"/></svg><span><b>Clipboard</b>The last 30 texts you copied</span></li>
+    <li><svg aria-hidden="true"><use href="#i-scissors"/></svg><span><b>Screenshots</b>They wait for you in the file box</span></li>
+    <li><svg aria-hidden="true"><use href="#i-inbox"/></svg><span><b>File box</b>Drop files on the taskbar, drag them out to any folder later</span></li>
+    <li><svg aria-hidden="true"><use href="#i-square-pen"/></svg><span><b>Notes</b>Short ones, pinned to the top if you like</span></li>
+    <li><svg aria-hidden="true"><use href="#i-calculator"/></svg><span><b>Calculator</b>By mouse or keyboard</span></li>
   </ul>
+</section>
+
+<section class="wrap phone" id="phone">
+  <div><h2>Your phone, without an app</h2><p>Scan the code with your phone's camera and press Allow. Files from the phone land in the file box, texts in the clipboard. The phone button next to a file or a text sends it the other way.</p><p>It works over your own Wi-Fi. Files and texts are not encrypted on the way, so use a Wi-Fi you trust.</p></div>
+  <img class="wide" src="img/new-connect.webp" alt="Connect phone in CoolBar, with a code to scan" width="980" height="680" loading="lazy">
+  <img class="tall" src="img/new-m-came.webp" alt="The page on the phone, with buttons to send and a list of what came from the laptop" width="390" height="800" loading="lazy">
 </section>
 
 <section class="paper">
@@ -80,10 +85,10 @@
 <section class="wrap undo" id="undo">
   <h2>Easy to undo</h2>
   <dl>
-    <div><dt>Close it</dt><dd>Press <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Q</kbd> and the Windows taskbar is back at once.</dd></div>
-    <div><dt>Turn things off</dt><dd>Every tool and icon style has a switch. Off means your old icons return.</dd></div>
+    <div><dt>Close it</dt><dd>Right-click the CoolBar icon on the taskbar, then Close CoolBar.</dd></div>
+    <div><dt>Turn things off</dt><dd>Every tool and icon style has a switch. Your old icons return when you turn a style off.</dd></div>
     <div><dt>Uninstall</dt><dd>Remove CoolBar in Windows settings, under Apps. Your folders and icons go back to how they were.</dd></div>
-    <div><dt>Privacy</dt><dd>No account, no tracking, and CoolBar never goes online by itself. Copied text is forgotten when it closes, unless you pin it.</dd></div>
+    <div><dt>Privacy</dt><dd>No account and no tracking. Only what you send to your phone leaves the PC, over your own Wi-Fi. Copied text is forgotten when CoolBar closes, unless you pin it.</dd></div>
   </dl>
 </section>
 
@@ -107,7 +112,7 @@
   </div>
   <div>
     <h3>Privacy policy</h3>
-    <p>This program will not transfer any information to other networked systems. <a href="https://github.com/kedarisettisatwik/coolBar/blob/main/PRIVACY.md">Read more</a>.</p>
+    <p>This program will not transfer any information to other networked systems unless you turn on Connect phone and send it. <a href="https://github.com/kedarisettisatwik/coolBar/blob/main/PRIVACY.md">Read more</a>.</p>
   </div>
   <div>
     <h3>Open source</h3>
@@ -116,7 +121,6 @@
   <p class="legal">Windows is a trademark of Microsoft. CoolBar is not made or approved by Microsoft.</p>
 </footer>
 
-<iframe id="bar" src="bar/index.html" title="CoolBar, working copy"></iframe>
 <script src="page.js"></script>
 </body>
 </html>

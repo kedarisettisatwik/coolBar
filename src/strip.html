@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self'">
+<title>CoolBar</title>
+<link rel="stylesheet" href="look.css">
+<style>
+body { background: none; }
+/* Dark on any taskbar, so the icons can be read on a light one too. */
+/* The buttons reach from edge to edge, so no click falls between them; only what is drawn is smaller. */
+#strip { position: absolute; inset: 0 auto 0 0; display: flex; align-items: center; width: max-content; padding: 0 2px; background: #00000003; } #strip::before { content: ""; position: absolute; z-index: -1; inset: 4px 0; border-radius: 8px; background: #141822; box-shadow: inset 0 0 0 1px #ffffff1f; }
+button { flex: none; width: 36px; height: 100%; border: 0 solid transparent; border-width: 6px 0; border-radius: 9px / 12px; background-clip: padding-box !important; } button:active { transform: none; } svg { width: 20px; height: 20px; } img { width: 26px; height: 26px; }
+#logo { position: relative; width: 40px; } #logo::after { content: ""; position: absolute; bottom: -1px; left: 50%; width: 16px; height: 3px; border-radius: 2px; background: #6ea8ff; transform: translateX(-50%) scaleX(0); transition: transform 160ms var(--ease); } #logo.open::after { transform: translateX(-50%); }
+.time { width: auto; padding: 0 10px; font-size: 15px; font-variant-numeric: tabular-nums; } .time.held { color: var(--soft); }
+[aria-expanded="true"], [aria-expanded="true"]:hover { background-color: var(--hover); } #strip.over::before { box-shadow: inset 0 0 0 2px #6ea8ff; }
+</style>
+<body>
+<!--SPRITE-->
+<div id="strip" role="toolbar" aria-label="CoolBar"></div>
+<script src="core.js"></script>
+<script src="folders.js"></script>
+<script src="dress.js"></script>
+<script src="strip.js"></script>
+</body>
+</html>

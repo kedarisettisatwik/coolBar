@@ -22,10 +22,10 @@ footer { display: flex; align-items: center; justify-content: space-between; pad
 <body>
 <!--SPRITE-->
 <div id="top"><button id="close" title="Close without starting" aria-label="Close without starting"><svg><use href="#i-x"/></svg></button></div>
-<main class="step" id="hello"><img src="logo.png" alt=""><div><h1>Welcome to CoolBar</h1><p>A small floating bar in place of the Windows taskbar, with a clipboard, files, notes, a timer and more inside it.</p><p>Nothing on your PC has changed yet. You choose what does on the next page.</p></div></main>
-<main class="step" id="choose" hidden><h1>What should change?</h1><p>You can change all of this later in the settings.</p>
+<main class="step" id="hello"><img src="logo.png" alt=""><div><h1>Welcome to CoolBar</h1><p>A timer, clipboard, screenshots and a file box next to your apps on the Windows taskbar. It also changes your wallpaper and folder icons, and connects your phone.</p><p>Nothing on your PC has changed yet. You choose what does on the next page.</p></div></main>
+<main class="step" id="choose" hidden><h1>What should change?</h1><p>You can change all of this later in CoolBar.</p>
   <div class="rows">
-    <div class="row"><svg><use href="#i-panel-bottom"/></svg><div><strong>CoolBar replaces the taskbar</strong><small>The Windows taskbar is hidden while CoolBar runs</small></div><span class="always">Always</span></div>
+    <div class="row"><svg><use href="#i-panel-bottom"/></svg><div><strong>Small icons on the taskbar</strong><small>Next to your apps. The taskbar itself stays as it is.</small></div><span class="always">Always</span></div>
     <div class="row"><svg><use href="#i-folder"/></svg><div><strong>Paper folders</strong><small>Each folder on your desktop gets a colour and a symbol</small></div><button class="switch" id="paper" role="switch" aria-checked="true" aria-label="Paper folders"></button></div>
     <div class="row"><svg><use href="#i-layout-grid"/></svg><div><strong>Paper app icons</strong><small>App shortcuts on your desktop sit on a small paper card</small></div><button class="switch" id="apps" role="switch" aria-checked="true" aria-label="Paper app icons"></button></div>
     <div class="row"><svg><use href="#i-minimize-2"/></svg><div><strong>Small desktop icons</strong><small>Sets the Windows icon size to small</small></div><button class="switch" id="small" role="switch" aria-checked="false" aria-label="Small desktop icons"></button></div>
@@ -33,10 +33,10 @@ footer { display: flex; align-items: center; justify-content: space-between; pad
   </div></main>
 <main class="step" id="back-out" hidden><h1>How to go back</h1><p>Your files stay where they are, with the same names. These bring back the normal Windows look.</p>
   <div class="rows">
-    <div class="row"><svg><use href="#i-keyboard"/></svg><div><strong>Close CoolBar at any time</strong><small>The Windows taskbar comes back at once</small></div><span><kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Q</kbd></span></div>
-    <div class="row"><svg><use href="#i-settings"/></svg><div><strong>Turn anything off</strong><small>Click the gear on the bar. Folders and icons go back as they were.</small></div></div>
+    <div class="row"><svg><use href="#i-log-out"/></svg><div><strong>Close CoolBar at any time</strong><small>Right-click its icon on the taskbar</small></div></div>
+    <div class="row"><svg><use href="#i-settings"/></svg><div><strong>Turn anything off</strong><small>Click the CoolBar icon. Folders and icons go back as they were.</small></div></div>
     <div class="row"><svg><use href="#i-trash-2"/></svg><div><strong>Uninstall</strong><small>In Windows settings, under Apps. It puts your icons back too.</small></div></div>
-    <div class="row"><svg><use href="#i-lock"/></svg><div><strong>Nothing leaves your PC</strong><small>No account and no tracking. Copied text is forgotten when CoolBar closes, unless you pin it.</small></div></div>
+    <div class="row"><svg><use href="#i-lock"/></svg><div><strong>Private</strong><small>No account and no tracking. Only what you send to your phone leaves this PC.</small></div></div>
   </div></main>
 <footer><button id="back" type="button">Back</button><div id="dots" aria-hidden="true"><i></i><i></i><i></i></div><button id="next" type="button">Next</button></footer>
 <script src="welcome.js"></script>

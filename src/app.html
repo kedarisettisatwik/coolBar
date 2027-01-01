@@ -1,14 +1,14 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self'">
-<title>CoolBar settings</title>
-<link rel="stylesheet" href="look.css">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self'">
+<title>CoolBar</title>
+<link rel="stylesheet" href="look.css"><link rel="stylesheet" href="parts.css">
 <style>
 body { display: grid; grid-template: 44px minmax(0, 1fr) / 208px minmax(0, 1fr); background: #10141d; }
-#bar { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; padding-left: 20px; font-size: 13px; color: var(--soft); -webkit-app-region: drag; }
-#bar button { width: 46px; height: 44px; border-radius: 0; -webkit-app-region: no-drag; } #bar button:hover { color: #fff; background: #c42b1c; } #bar svg { width: 16px; height: 16px; }
-#side { display: grid; align-content: start; gap: 2px; padding: 4px 12px; }
+#bar { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; padding-left: 16px; font-size: 13px; color: var(--soft); -webkit-app-region: drag; } #bar img { width: 20px; height: 20px; } #bar span { flex: 1; }
+#bar button { width: 46px; height: 44px; border-radius: 0; -webkit-app-region: no-drag; } #bar button:active { transform: none; } #bar #close:hover { color: #fff; background: #c42b1c; } #bar svg { width: 16px; height: 16px; }
+#side { display: flex; flex-direction: column; overflow-y: auto; scrollbar-width: none; gap: 2px; padding: 4px 12px; }
 #side button { display: flex; justify-content: start; gap: 12px; width: 100%; height: 40px; padding: 0 12px; font-size: 15px; color: var(--soft); border-radius: 8px; }
 #side svg { width: 19px; height: 19px; } #side [aria-current] { color: var(--text); background: var(--press); }
 #page { overflow-y: auto; padding: 4px 32px 32px 20px; scrollbar-width: thin; scrollbar-color: var(--hover) transparent; }
@@ -23,7 +23,6 @@ body { display: grid; grid-template: 44px minmax(0, 1fr) / 208px minmax(0, 1fr);
 .switch::before { content: ""; position: absolute; left: 5px; top: 5px; width: 14px; height: 14px; border-radius: 50%; background: var(--soft); transition: transform 160ms var(--ease), background-color 160ms var(--ease); }
 .switch:hover { background: var(--raised); } .switch:active { transform: none; }
 .switch[aria-checked="true"], .switch[aria-checked="true"]:hover { background: var(--on); box-shadow: none; } .switch[aria-checked="true"]::before { transform: translateX(20px); background: #fff; }
-:root { --on: #3f7fe0; }
 .text { flex: none; width: auto; min-width: 104px; height: 34px; padding: 0 16px; border-radius: 8px; font-size: 14px; background: var(--raised); } .text:hover { background: var(--hover); }
 .text.sure, .text.sure:hover { background: var(--alert); }
 .choices { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
@@ -48,15 +47,23 @@ body { display: grid; grid-template: 44px minmax(0, 1fr) / 208px minmax(0, 1fr);
 .wall .label { width: 100%; padding: 0 2px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .wall .label small { display: block; font-size: 13px; color: var(--soft); }
 .wall .gone { position: absolute; top: 6px; right: 6px; width: 28px; height: 28px; border-radius: 8px; background: #04060bcc; opacity: 0; } .wall .gone svg { width: 15px; height: 15px; } .wall:hover .gone, .wall .gone:focus-visible { opacity: 1; }
-.wrong { margin: 12px 0 0; font-size: 14px; color: #ff9b8f; }
 #page.over { outline: 2px dashed var(--line); outline-offset: -8px; border-radius: 16px; }
+#side button { flex: none; } #side button:active { transform: none; } #side hr { flex: none; width: 100%; margin: 8px 0; border: 0; border-top: 1px solid var(--hair); } #page > :not(h1, p) { max-width: 760px; }
+.demo { display: flex; justify-content: center; align-items: center; height: 88px; margin-bottom: 12px; border-radius: 12px; background: #1b1d22; box-shadow: inset 0 0 0 1px var(--hair); } .demo div { display: flex; align-items: center; height: 40px; padding: 0 4px; border-radius: 8px; background: #141822; box-shadow: inset 0 0 0 1px #ffffff1f; } .demo span, .demo b { display: grid; place-items: center; min-width: 36px; } .demo svg { width: 20px; height: 20px; } .demo img { width: 26px; height: 26px; } .demo b { padding: 0 8px; font-size: 15px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.pairing { display: flex; flex-wrap: wrap; align-items: center; gap: 28px; margin: 20px 0; } .qr { flex: none; width: 212px; height: 212px; border-radius: 14px; background: #fff; } .qr svg { display: block; width: 100%; height: 100%; fill: #0b111d; stroke: none; } .pairing ol { flex: 1; min-width: 260px; margin: 0; padding-left: 20px; font-size: 16px; } .pairing li + li { margin-top: 10px; } .pairing li::marker { color: var(--soft); }
+.asking { margin: 16px 0; padding: 16px 18px; border-radius: 12px; background: #3f7fe02e; } .asking strong { font-size: 17px; font-weight: 500; } .asking p { margin: 2px 0 14px; font-size: 14px; color: var(--soft); } .asking .yes { background: var(--on); } .asking .yes:hover { background: #5590ea; }
+.small { font-size: 13.5px; color: var(--soft); } .gap { margin-bottom: 12px; }
+@media (max-width: 760px) { body { grid-template-columns: 60px minmax(0, 1fr); } #side button { gap: 0; font-size: 0; justify-content: center; padding: 0; } }
 </style>
 <body>
 <!--SPRITE-->
-<div id="bar">CoolBar settings<button id="close" title="Close" aria-label="Close"><svg><use href="#i-x"/></svg></button></div>
+<div id="bar"><img src="logo.png" alt=""><span>CoolBar</span><button id="min" title="Minimise"><svg><use href="#i-minus"/></svg></button><button id="max" title="Maximise"><svg><use href="#i-square"/></svg></button><button id="close" title="Close the window"><svg><use href="#i-x"/></svg></button></div>
 <nav id="side" aria-label="Pages"></nav>
 <main id="page"></main>
+<script src="core.js"></script>
+<script src="parts.js"></script>
 <script src="folders.js"></script>
-<script src="settings.js"></script>
+<script src="qr.js"></script>
+<script src="app.js"></script>
 </body>
 </html>

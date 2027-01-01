@@ -12,20 +12,16 @@ function draw(from, to, ...scripts) {
   const symbols = [...names].sort().map((name) => `<symbol id="i-${name}" viewBox="0 0 24 24">${fs.readFileSync(icon(name), "utf8").match(/<svg[^>]*>(.*)<\/svg>/s)[1].replace(/\s+/g, " ").trim()}</symbol>`);
   fs.writeFileSync(at(to), html.replace("<!--SPRITE-->", `<svg hidden>${symbols.join("")}</svg>`));
 }
-draw("src/bar.html", "app/bar.html", "src/bar.js", "src/folders.js");
-draw("src/settings.html", "app/settings.html", "src/settings.js", "src/folders.js");
+draw("src/strip.html", "app/strip.html", "src/strip.js", "src/folders.js");
+draw("src/pop.html", "app/pop.html", "src/pop.js", "src/parts.js");
+draw("src/app.html", "app/app.html", "src/app.js", "src/parts.js", "src/folders.js");
 draw("src/welcome.html", "app/welcome.html"); // wall.html has no icons
+draw("src/phone/index.html", "app/phone/index.html", "src/phone/page.js");
 fs.mkdirSync(at("app/fonts"));
 for (const weight of [200, 500]) fs.copyFileSync(at(`node_modules/@fontsource/urbanist/files/urbanist-latin-${weight}-normal.woff2`), at(`app/fonts/urbanist-${weight}.woff2`));
+fs.copyFileSync(at("node_modules/qrcode-generator/dist/qrcode.js"), at("app/qr.js"));
 
-// The website: the bar at the bottom of the page is the app's own, with site/native.js in place of Windows.
-fs.mkdirSync(at("docs/bar/fonts"), { recursive: true });
-for (const file of ["bar.css", "bar.js", "look.css", "folders.js", "fonts/urbanist-200.woff2", "fonts/urbanist-500.woff2"]) fs.copyFileSync(at("app", file), at("docs/bar", file));
-fs.copyFileSync(at("site/native.js"), at("docs/bar/native.js"));
-draw("src/bar.html", "docs/bar/index.html", "src/bar.js", "src/folders.js", "site/native.js");
-fs.writeFileSync(at("docs/bar/index.html"), read("docs/bar/index.html").replace('<script src="folders.js">', `<style>.glass { --tint: #04060bfa; } #notch:not(.open), #status { --tint: #04060be0; }</style>\n<script src="native.js"></script>\n<script src="folders.js">`));
-draw("site/index.html", "docs/index.html");
-
+draw("site/index.html", "docs/index.html"); // the website
 // The compiler that every Windows has with .NET Framework; Mono's elsewhere.
 const compiler = process.platform === "win32" ? path.join(process.env.WINDIR, "Microsoft.NET/Framework64/v4.0.30319/csc.exe") : "mcs";
 execFileSync(compiler, ["-nologo", "-target:exe", "-platform:x64", "-optimize", ...(process.platform === "win32" ? [] : ["-sdk:4.5"]), `-out:${at("app/helper.exe")}`, `-win32icon:${at("build/icon.ico")}`, "-r:System.Drawing.dll", "-r:System.Windows.Forms.dll", at("helper/Helper.cs")], { stdio: "inherit" });
